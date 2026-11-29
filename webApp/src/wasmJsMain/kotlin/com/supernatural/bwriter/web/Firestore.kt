@@ -27,8 +27,8 @@ import kotlin.js.toJsString
 private fun firestoreDb(): JsAny =
   js("window.BwriterFirestore.getFirestore(window.BwriterFirebase.getApp())")
 
-private fun firestoreFetchRegistry(db: JsAny, callback: (JsString) -> Unit): Unit =
-  js("{ const F = window.BwriterFirestore; F.getDocs(F.collection(db, 'registry')).then((snap) => { const rows = []; snap.forEach((d) => { const v = d.data(); rows.push({ id: d.id, title: v.title || '', subtitle: v.subtitle || '', authorName: v.authorName || '', workType: v.workType || '', wordCount: v.wordCount || 0, birthId: v.birthId || '' }); }); callback(JSON.stringify(rows)); }).catch((e) => { console.error('Bwriter registry fetch failed', e); callback('[]'); }); }")
+private fun firestoreFetchRegistry(db: JsAny, email: JsString, callback: (JsString) -> Unit): Unit =
+  js("{ const F = window.BwriterFirestore; const byId = new Map(); const collect = (snap) => { snap.forEach((d) => { const v = d.data(); byId.set(d.id, { id: d.id, title: v.title || '', subtitle: v.subtitle || '', authorName: v.authorName || '', workType: v.workType || '', wordCount: v.wordCount || 0, birthId: v.birthId || '' }); }); }; const pub = F.getDocs(F.query(F.collection(db, 'registry'), F.where('isPublicInCommunity', '==', true))); const own = F.getDocs(F.query(F.collection(db, 'registry'), F.where('authorEmail', '==', email))); Promise.all([pub, own]).then(([a, b]) => { collect(a); collect(b); callback(JSON.stringify(Array.from(byId.values()))); }).catch((e) => { console.error('Bwriter registry fetch failed', e); callback('[]'); }); }")
 
 
 private fun firestoreFetchBookText(db: JsAny, fileId: JsString, callback: (JsString) -> Unit): Unit =
@@ -204,9 +204,14 @@ object FirestoreBooks {
     }
   }
 
-  /** Fetches every registry document once and delivers the parsed rows. */
-  fun fetchRegistry(onResult: (List<RegistryBook>) -> Unit) {
-    firestoreFetchRegistry(firestoreDb()) { json ->
+  /**
+   * Fetches the registry books the signed-in user may read and delivers the
+   * parsed rows. The rules judge registry reads per document, so the fetch
+   * asks the two questions it can prove — public books, and the user's own —
+   * and merges them; an unfiltered list is refused outright.
+   */
+  fun fetchRegistry(email: String, onResult: (List<RegistryBook>) -> Unit) {
+    firestoreFetchRegistry(firestoreDb(), email.lowercase().trim().toJsString()) { json ->
       onResult(parseRegistryBooks(json.toString()))
     }
   }

@@ -155,7 +155,7 @@ private fun LibraryScreen(
   var walletFailed by remember { mutableStateOf(false) }
   var tab by remember { mutableStateOf(0) }
   LaunchedEffect(email) {
-    FirestoreBooks.fetchRegistry { result -> books = result }
+    FirestoreBooks.fetchRegistry(email) { result -> books = result }
     FirestoreBooks.fetchMyBooks(email) { result -> myBooks = result }
     FirestoreBooks.fetchMail(email) { result ->
       mail = result
