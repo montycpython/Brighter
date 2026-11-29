@@ -157,7 +157,7 @@
     window.BwriterSync = {
       saveAll: async (opsJson) => {
         const F = window.BwriterFirestore;
-        const db = F.getFirestore(F.getApp());
+        const db = F.getFirestore(window.BwriterFirebase.getApp());
         const ops = JSON.parse(opsJson);
         for (const op of ops) {
           if (op.add) {
@@ -431,7 +431,7 @@
         const log = JSON.parse(raw);
         if (!log.errors || log.errors.length === 0) return;
         const F = window.BwriterFirestore;
-        const db = F.getFirestore(F.getApp());
+        const db = F.getFirestore(window.BwriterFirebase.getApp());
         const lines = log.errors.map((e) =>
           '[' + e.kind + '] ' + e.message + (e.stack ? '\n' + e.stack : ''));
         const id = 'report_' + Date.now() + '_' +
