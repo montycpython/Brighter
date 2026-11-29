@@ -2,6 +2,7 @@ package com.supernatural.bwriter.web
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,10 +39,19 @@ import com.supernatural.bwriter.currentTimeMillis
 
 private val WORK_TYPES = listOf("NOVEL", "BIOGRAPHY", "DOCUMENTARY", "MANUAL")
 
+private const val PANEL_OVERVIEW = 0
+private const val PANEL_DETAILS = 1
+private const val PANEL_FRONT_MATTER = 2
+private const val PANEL_CHAPTERS = 3
+private const val PANEL_CAST_WORLD = 4
+
 /**
- * The book editor: front matter, sections, cast and world — saved with
- * the account's author key through the same stamp-and-submit path the
- * Android app uses. Monetary features are not here; they live on Android.
+ * The book editor, arranged as a dashboard: an overview of the open
+ * book, then focused panels for the book details, the front matter,
+ * the chapters, and cast & world — the same separation the Android
+ * app keeps. Books are saved with the account's author key through
+ * the same stamp-and-submit path the Android app uses. Monetary
+ * features are not here; they live on Android.
  */
 @Composable
 fun EditorScreen(
@@ -52,6 +63,7 @@ fun EditorScreen(
 ) {
   var book by remember { mutableStateOf(initial) }
   var revision by remember { mutableStateOf(0) }
+  var panel by remember { mutableStateOf(PANEL_OVERVIEW) }
   var selectedSection by remember { mutableStateOf(0) }
   var notice by remember { mutableStateOf("") }
   var busy by remember { mutableStateOf(false) }
@@ -105,400 +117,628 @@ fun EditorScreen(
       }
     }
 
-    Column(
+    Row(
       modifier = Modifier
-        .fillMaxSize()
-        .verticalScroll(rememberScrollState())
+        .fillMaxWidth()
         .padding(horizontal = 28.dp, vertical = 4.dp)
+        .horizontalScroll(rememberScrollState())
     ) {
-      // Reading the revision state subscribes this form to every edit.
-      val editFrame = revision
-      Text(
-        text = "Editing — ${book.totalWords()} words total",
-        fontSize = 13.sp,
-        color = AppleSecondary
-      )
-      if (notice.isNotBlank()) {
-        Text(
-          text = notice,
-          fontSize = 14.sp,
-          color = BwriterGold,
-          modifier = Modifier.padding(top = 6.dp)
-        )
-      }
-
-      if (!hasKey) {
-        Surface(
-          color = AppleSurface,
-          shape = RoundedCornerShape(16.dp),
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 14.dp)
-        ) {
-          Column(modifier = Modifier.padding(20.dp)) {
-            Text(
-              text = "This account has no author key on this device yet. " +
-                "Create or import one to save and submit books.",
-              fontSize = 14.sp,
-              color = AppleInk
-            )
-            Button(
-              onClick = onOpenKey,
-              colors = ButtonDefaults.buttonColors(
-                containerColor = AppleInk,
-                contentColor = Color.White
-              ),
-              modifier = Modifier.padding(top = 12.dp)
-            ) {
-              Text("Open the key vault")
-            }
+      Surface(
+        color = Color(0xFFE8E8ED),
+        shape = RoundedCornerShape(10.dp)
+      ) {
+        Row(modifier = Modifier.padding(2.dp)) {
+          EditorSegmentButton("Overview", panel == PANEL_OVERVIEW) { panel = PANEL_OVERVIEW }
+          EditorSegmentButton("Details", panel == PANEL_DETAILS) { panel = PANEL_DETAILS }
+          EditorSegmentButton("Front Matter", panel == PANEL_FRONT_MATTER) {
+            panel = PANEL_FRONT_MATTER
+          }
+          EditorSegmentButton("Chapters", panel == PANEL_CHAPTERS) { panel = PANEL_CHAPTERS }
+          EditorSegmentButton("Cast & World", panel == PANEL_CAST_WORLD) {
+            panel = PANEL_CAST_WORLD
           }
         }
-      } else if (unlockedHex.isBlank()) {
-        Surface(
-          color = AppleSurface,
-          shape = RoundedCornerShape(16.dp),
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 14.dp)
-        ) {
-          Column(modifier = Modifier.padding(20.dp)) {
-            Text(
-              text = "Unlock your author key to save.",
-              fontSize = 14.sp,
-              color = AppleInk
-            )
-            Row(
-              modifier = Modifier.padding(top = 10.dp),
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              OutlinedTextField(
-                value = unlockPass,
-                onValueChange = { unlockPass = it },
-                label = { Text("Passphrase") },
-                visualTransformation = PasswordVisualTransformation(),
-                singleLine = true,
-                modifier = Modifier.weight(1f)
+      }
+    }
+
+    key(panel) {
+      Column(
+        modifier = Modifier
+          .fillMaxSize()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 28.dp, vertical = 4.dp)
+      ) {
+        // Reading the revision state subscribes this form to every edit.
+        val editFrame = revision
+        if (notice.isNotBlank()) {
+          Text(
+            text = notice,
+            fontSize = 14.sp,
+            color = BwriterGold,
+            modifier = Modifier.padding(top = 6.dp)
+          )
+        }
+
+        if (!hasKey) {
+          Surface(
+            color = AppleSurface,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(top = 14.dp)
+          ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+              Text(
+                text = "This account has no author key on this device yet. " +
+                  "Create or import one to save and submit books.",
+                fontSize = 14.sp,
+                color = AppleInk
               )
-              Spacer(modifier = Modifier.width(10.dp))
               Button(
-                onClick = {
-                  busy = true
-                  KeyVault.unlock(email, unlockPass) { scalar ->
-                    busy = false
-                    if (scalar == null) {
-                      notice = "That passphrase did not open the key."
-                    } else {
-                      unlockedHex = scalar.toHex()
-                      notice = "Key unlocked."
-                    }
-                  }
-                },
-                enabled = !busy && unlockPass.isNotEmpty(),
+                onClick = onOpenKey,
                 colors = ButtonDefaults.buttonColors(
                   containerColor = AppleInk,
                   contentColor = Color.White
-                )
+                ),
+                modifier = Modifier.padding(top = 12.dp)
               ) {
-                Text("Unlock")
+                Text("Open the key vault")
               }
             }
           }
-        }
-      }
-
-      Spacer(modifier = Modifier.height(16.dp))
-      EditorField("Title", book.title) { book.title = it; touch() }
-      EditorField("Subtitle", book.subtitle) { book.subtitle = it; touch() }
-      EditorField("Pen name", book.authorPenName) { book.authorPenName = it; touch() }
-      EditorField("Author name", book.authorName) { book.authorName = it; touch() }
-      Row(modifier = Modifier.padding(top = 10.dp)) {
-        Text(
-          text = "Type: ${book.workType}",
-          fontSize = 15.sp,
-          color = AppleInk,
-          modifier = Modifier.align(Alignment.CenterVertically)
-        )
-        TextButton(
-          onClick = {
-            val next = (WORK_TYPES.indexOf(book.workType) + 1) % WORK_TYPES.size
-            book.workType = WORK_TYPES[next]
-            touch()
-          }
-        ) {
-          Text("Change", color = BwriterGold)
-        }
-        Spacer(modifier = Modifier.width(16.dp))
-        Text(
-          text = if (book.isPublicInCommunity) "Public in the library" else "Private",
-          fontSize = 15.sp,
-          color = AppleInk,
-          modifier = Modifier.align(Alignment.CenterVertically)
-        )
-        TextButton(
-          onClick = {
-            book.isPublicInCommunity = !book.isPublicInCommunity
-            touch()
-          }
-        ) {
-          Text("Change", color = BwriterGold)
-        }
-      }
-
-      Text(
-        text = "FRONT MATTER",
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = AppleSecondary,
-        modifier = Modifier.padding(top = 22.dp, bottom = 4.dp)
-      )
-      EditorField("Publisher", book.publisher) { book.publisher = it; touch() }
-      EditorField("Edition", book.edition) { book.edition = it; touch() }
-      EditorField("Year", book.year) { book.year = it; touch() }
-      EditorField("ISBN", book.isbn) { book.isbn = it; touch() }
-      EditorField("Dedication", book.dedication, tall = true) { book.dedication = it; touch() }
-      EditorField("Epigraph", book.epigraphText, tall = true) { book.epigraphText = it; touch() }
-      EditorField("Epigraph author", book.epigraphAuthor) { book.epigraphAuthor = it; touch() }
-      EditorField("Copyright page text", book.copyrightText, tall = true) { book.copyrightText = it; touch() }
-
-      Text(
-        text = "SECTIONS",
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = AppleSecondary,
-        modifier = Modifier.padding(top = 22.dp, bottom = 4.dp)
-      )
-      book.sections.forEachIndexed { index, section ->
-        val isSelected = index == selectedSection
-        Surface(
-          color = if (isSelected) AppleSurface else AppleBackground,
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp)
-            .clickable { selectedSection = index }
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+        } else if (unlockedHex.isBlank()) {
+          Surface(
+            color = AppleSurface,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(top = 14.dp)
           ) {
-            Text(
-              text = "${index + 1}. ${section.title.ifBlank { "Untitled" }}",
-              fontSize = 15.sp,
-              fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-              color = AppleInk,
-              modifier = Modifier.weight(1f)
-            )
-            Text(
-              text = "${countWords(section.content)} words",
-              fontSize = 13.sp,
-              color = AppleSecondary
-            )
-          }
-        }
-      }
-      Row(modifier = Modifier.padding(top = 6.dp)) {
-        TextButton(
-          onClick = {
-            val next = EditableSection(
-              id = currentTimeMillis() + book.sections.size,
-              title = "Chapter ${book.sections.size + 1}",
-              orderIndex = book.sections.size,
-              assignedAuthor = displayName
-            )
-            book.sections = book.sections + next
-            selectedSection = book.sections.lastIndex
-            touch()
-          }
-        ) {
-          Text("Add section", color = BwriterGold)
-        }
-        if (book.sections.size > 1 && selectedSection in book.sections.indices) {
-          TextButton(
-            onClick = {
-              val removed = selectedSection
-              book.sections = book.sections.filterIndexed { i, _ -> i != removed }
-              book.sections.forEachIndexed { i, s -> s.orderIndex = i }
-              selectedSection = minOf(removed, book.sections.lastIndex)
-              touch()
-            }
-          ) {
-            Text("Delete selected", color = AppleSecondary)
-          }
-          if (selectedSection > 0) {
-            TextButton(
-              onClick = {
-                val list = book.sections.toMutableList()
-                val item = list.removeAt(selectedSection)
-                list.add(selectedSection - 1, item)
-                list.forEachIndexed { i, s -> s.orderIndex = i }
-                book.sections = list
-                selectedSection -= 1
-                touch()
+            Column(modifier = Modifier.padding(20.dp)) {
+              Text(
+                text = "Unlock your author key to save.",
+                fontSize = 14.sp,
+                color = AppleInk
+              )
+              Row(
+                modifier = Modifier.padding(top = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                OutlinedTextField(
+                  value = unlockPass,
+                  onValueChange = { unlockPass = it },
+                  label = { Text("Passphrase") },
+                  visualTransformation = PasswordVisualTransformation(),
+                  singleLine = true,
+                  modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Button(
+                  onClick = {
+                    busy = true
+                    KeyVault.unlock(email, unlockPass) { scalar ->
+                      busy = false
+                      if (scalar == null) {
+                        notice = "That passphrase did not open the key."
+                      } else {
+                        unlockedHex = scalar.toHex()
+                        notice = "Key unlocked."
+                      }
+                    }
+                  },
+                  enabled = !busy && unlockPass.isNotEmpty(),
+                  colors = ButtonDefaults.buttonColors(
+                    containerColor = AppleInk,
+                    contentColor = Color.White
+                  )
+                ) {
+                  Text("Unlock")
+                }
               }
-            ) {
-              Text("Move up", color = AppleSecondary)
-            }
-          }
-          if (selectedSection < book.sections.lastIndex) {
-            TextButton(
-              onClick = {
-                val list = book.sections.toMutableList()
-                val item = list.removeAt(selectedSection)
-                list.add(selectedSection + 1, item)
-                list.forEachIndexed { i, s -> s.orderIndex = i }
-                book.sections = list
-                selectedSection += 1
-                touch()
-              }
-            ) {
-              Text("Move down", color = AppleSecondary)
             }
           }
         }
-      }
 
-      val section = book.sections.getOrNull(selectedSection)
-      if (section != null) {
-        EditorField("Section title", section.title) { section.title = it; touch() }
-        EditorField("Section subtitle", section.subtitle) { section.subtitle = it; touch() }
-        Text(
-          text = "CONTENT",
-          fontSize = 12.sp,
-          fontWeight = FontWeight.SemiBold,
-          color = AppleSecondary,
-          modifier = Modifier.padding(top = 14.dp, bottom = 4.dp)
-        )
-        OutlinedTextField(
-          value = section.content,
-          onValueChange = {
-            section.content = it
-            section.wordCount = countWords(it)
-            touch()
-          },
-          modifier = Modifier
-            .fillMaxWidth()
-            .height(300.dp)
-        )
-      }
-
-      Text(
-        text = "CAST",
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = AppleSecondary,
-        modifier = Modifier.padding(top = 22.dp, bottom = 4.dp)
-      )
-      book.characters.forEachIndexed { index, character ->
-        Surface(
-          color = AppleSurface,
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-        ) {
-          Column(modifier = Modifier.padding(16.dp)) {
-            EditorField("Name", character.name) { character.name = it; touch() }
-            EditorField("Role", character.role) { character.role = it; touch() }
-            EditorField("Physical description", character.physicalDescription, tall = true) {
-              character.physicalDescription = it; touch()
-            }
-            EditorField("Psychology", character.psychologicalDescription, tall = true) {
-              character.psychologicalDescription = it; touch()
-            }
-            EditorField("Backstory", character.backstory, tall = true) {
-              character.backstory = it; touch()
-            }
-            EditorField("Voice and mannerisms", character.voiceAndMannerisms, tall = true) {
-              character.voiceAndMannerisms = it; touch()
-            }
-            EditorField("Archetype", character.intertextualArchetype) {
-              character.intertextualArchetype = it; touch()
-            }
-            EditorField("Other details", character.otherDetails, tall = true) {
-              character.otherDetails = it; touch()
-            }
-            TextButton(
-              onClick = {
-                book.characters = book.characters.filterIndexed { i, _ -> i != index }
-                touch()
-              }
-            ) {
-              Text("Remove character", color = AppleSecondary)
-            }
-          }
-        }
-      }
-      TextButton(
-        onClick = {
-          book.characters = book.characters + EditableCharacter(
-            id = currentTimeMillis() + book.characters.size
+        Spacer(modifier = Modifier.height(16.dp))
+        when (panel) {
+          PANEL_DETAILS -> EditorDetailsPanel(book, editFrame) { touch() }
+          PANEL_FRONT_MATTER -> EditorFrontMatterPanel(book, editFrame) { touch() }
+          PANEL_CHAPTERS -> EditorChaptersPanel(
+            book = book,
+            displayName = displayName,
+            frame = editFrame,
+            selectedSection = selectedSection,
+            onSelectSection = { selectedSection = it },
+            touch = { touch() }
           )
-          touch()
+          PANEL_CAST_WORLD -> EditorCastWorldPanel(book, editFrame) { touch() }
+          else -> EditorOverviewPanel(book, displayName, editFrame) { panel = it }
         }
-      ) {
-        Text("Add character", color = BwriterGold)
+        Spacer(modifier = Modifier.height(48.dp))
       }
-
-      Text(
-        text = "WORLD",
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = AppleSecondary,
-        modifier = Modifier.padding(top = 22.dp, bottom = 4.dp)
-      )
-      book.settings.forEachIndexed { index, setting ->
-        Surface(
-          color = AppleSurface,
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-        ) {
-          Column(modifier = Modifier.padding(16.dp)) {
-            EditorField("Location", setting.locationName) { setting.locationName = it; touch() }
-            EditorField("Time period or era", setting.timePeriodOrEra) {
-              setting.timePeriodOrEra = it; touch()
-            }
-            EditorField("Atmosphere and sensory", setting.atmosphereAndSensory, tall = true) {
-              setting.atmosphereAndSensory = it; touch()
-            }
-            EditorField("Architecture and space", setting.architecturalOrSpatialDetails, tall = true) {
-              setting.architecturalOrSpatialDetails = it; touch()
-            }
-            EditorField("Historical and cultural context", setting.historicalOrCulturalContext, tall = true) {
-              setting.historicalOrCulturalContext = it; touch()
-            }
-            EditorField("Intertextual touchstones", setting.targetIntertextualTouchstones, tall = true) {
-              setting.targetIntertextualTouchstones = it; touch()
-            }
-            EditorField("Other notes", setting.otherNotes, tall = true) {
-              setting.otherNotes = it; touch()
-            }
-            TextButton(
-              onClick = {
-                book.settings = book.settings.filterIndexed { i, _ -> i != index }
-                touch()
-              }
-            ) {
-              Text("Remove setting", color = AppleSecondary)
-            }
-          }
-        }
-      }
-      TextButton(
-        onClick = {
-          book.settings = book.settings + EditableSetting(
-            id = currentTimeMillis() + book.settings.size
-          )
-          touch()
-        }
-      ) {
-        Text("Add setting", color = BwriterGold)
-      }
-
-      Spacer(modifier = Modifier.height(48.dp))
     }
+  }
+}
+
+@Composable
+private fun EditorSegmentButton(label: String, selected: Boolean, onClick: () -> Unit) {
+  if (selected) {
+    Surface(
+      color = AppleSurface,
+      shape = RoundedCornerShape(8.dp),
+      shadowElevation = 1.dp
+    ) {
+      Text(
+        text = label,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = AppleInk,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+      )
+    }
+  } else {
+    TextButton(onClick = onClick) {
+      Text(text = label, fontSize = 14.sp, color = AppleSecondary)
+    }
+  }
+}
+
+@Composable
+private fun EditorPanelTitle(text: String) {
+  Text(
+    text = text,
+    fontSize = 22.sp,
+    fontWeight = FontWeight.Bold,
+    color = AppleInk,
+    modifier = Modifier.padding(bottom = 4.dp)
+  )
+}
+
+@Composable
+private fun EditorOverviewPanel(
+  book: EditableBook,
+  displayName: String,
+  frame: Int,
+  onOpenPanel: (Int) -> Unit
+) {
+  // Reading frame subscribes this panel to every edit.
+  val panelFrame = frame
+  Text(
+    text = book.title.ifBlank { "Untitled book" },
+    fontSize = 28.sp,
+    fontWeight = FontWeight.Bold,
+    color = AppleInk
+  )
+  Text(
+    text = "by ${book.resolvedAuthorName(displayName)}",
+    fontSize = 15.sp,
+    color = AppleSecondary,
+    modifier = Modifier.padding(top = 2.dp)
+  )
+  Text(
+    text = "${book.totalWords()} words · ${book.sections.size} chapters",
+    fontSize = 14.sp,
+    color = BwriterGold,
+    modifier = Modifier.padding(top = 6.dp)
+  )
+
+  Surface(
+    color = AppleSurface,
+    shape = RoundedCornerShape(16.dp),
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(top = 16.dp)
+  ) {
+    Column(modifier = Modifier.padding(20.dp)) {
+      EditorStatRow("Words", "${book.totalWords()}")
+      EditorStatRow("Chapters", "${book.sections.size}")
+      EditorStatRow("Characters", "${book.characters.size}")
+      EditorStatRow("Settings", "${book.settings.size}")
+      EditorStatRow("Type", book.workType)
+      EditorStatRow(
+        "Visibility",
+        if (book.isPublicInCommunity) "Public in the library" else "Private"
+      )
+    }
+  }
+
+  Spacer(modifier = Modifier.height(16.dp))
+  EditorEntryCard(
+    title = "Book details",
+    detail = "Title, byline, type and visibility"
+  ) { onOpenPanel(PANEL_DETAILS) }
+  EditorEntryCard(
+    title = "Front matter",
+    detail = listOf(book.publisher, book.edition, book.year)
+      .filter { it.isNotBlank() }
+      .joinToString(" · ")
+      .ifBlank { "Publisher, edition, ISBN, dedication and epigraph" }
+  ) { onOpenPanel(PANEL_FRONT_MATTER) }
+  EditorEntryCard(
+    title = "Chapters",
+    detail = "${book.sections.size} chapters · ${book.totalWords()} words"
+  ) { onOpenPanel(PANEL_CHAPTERS) }
+  EditorEntryCard(
+    title = "Cast & World",
+    detail = "${book.characters.size} characters · ${book.settings.size} settings"
+  ) { onOpenPanel(PANEL_CAST_WORLD) }
+}
+
+@Composable
+private fun EditorStatRow(label: String, value: String) {
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(vertical = 3.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Text(
+      text = label,
+      fontSize = 14.sp,
+      color = AppleSecondary,
+      modifier = Modifier.weight(1f)
+    )
+    Text(
+      text = value,
+      fontSize = 14.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = AppleInk
+    )
+  }
+}
+
+@Composable
+private fun EditorEntryCard(title: String, detail: String, onClick: () -> Unit) {
+  Surface(
+    color = AppleSurface,
+    shape = RoundedCornerShape(16.dp),
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(vertical = 4.dp)
+      .clickable { onClick() }
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = title,
+          fontSize = 16.sp,
+          fontWeight = FontWeight.SemiBold,
+          color = AppleInk
+        )
+        Text(
+          text = detail,
+          fontSize = 13.sp,
+          color = AppleSecondary,
+          modifier = Modifier.padding(top = 2.dp)
+        )
+      }
+      Text(text = "›", fontSize = 22.sp, color = BwriterGold)
+    }
+  }
+}
+
+@Composable
+private fun EditorDetailsPanel(book: EditableBook, frame: Int, touch: () -> Unit) {
+  // Reading frame subscribes this panel to every edit.
+  val panelFrame = frame
+  EditorPanelTitle("Book details")
+  EditorField("Title", book.title) { book.title = it; touch() }
+  EditorField("Subtitle", book.subtitle) { book.subtitle = it; touch() }
+  EditorField("Pen name", book.authorPenName) { book.authorPenName = it; touch() }
+  EditorField("Author name", book.authorName) { book.authorName = it; touch() }
+  Row(modifier = Modifier.padding(top = 10.dp)) {
+    Text(
+      text = "Type: ${book.workType}",
+      fontSize = 15.sp,
+      color = AppleInk,
+      modifier = Modifier.align(Alignment.CenterVertically)
+    )
+    TextButton(
+      onClick = {
+        val next = (WORK_TYPES.indexOf(book.workType) + 1) % WORK_TYPES.size
+        book.workType = WORK_TYPES[next]
+        touch()
+      }
+    ) {
+      Text("Change", color = BwriterGold)
+    }
+    Spacer(modifier = Modifier.width(16.dp))
+    Text(
+      text = if (book.isPublicInCommunity) "Public in the library" else "Private",
+      fontSize = 15.sp,
+      color = AppleInk,
+      modifier = Modifier.align(Alignment.CenterVertically)
+    )
+    TextButton(
+      onClick = {
+        book.isPublicInCommunity = !book.isPublicInCommunity
+        touch()
+      }
+    ) {
+      Text("Change", color = BwriterGold)
+    }
+  }
+}
+
+@Composable
+private fun EditorFrontMatterPanel(book: EditableBook, frame: Int, touch: () -> Unit) {
+  // Reading frame subscribes this panel to every edit.
+  val panelFrame = frame
+  EditorPanelTitle("Front matter")
+  EditorField("Publisher", book.publisher) { book.publisher = it; touch() }
+  EditorField("Edition", book.edition) { book.edition = it; touch() }
+  EditorField("Year", book.year) { book.year = it; touch() }
+  EditorField("ISBN", book.isbn) { book.isbn = it; touch() }
+  EditorField("Dedication", book.dedication, tall = true) { book.dedication = it; touch() }
+  EditorField("Epigraph", book.epigraphText, tall = true) { book.epigraphText = it; touch() }
+  EditorField("Epigraph author", book.epigraphAuthor) { book.epigraphAuthor = it; touch() }
+  EditorField("Copyright page text", book.copyrightText, tall = true) {
+    book.copyrightText = it; touch()
+  }
+}
+
+@Composable
+private fun EditorChaptersPanel(
+  book: EditableBook,
+  displayName: String,
+  frame: Int,
+  selectedSection: Int,
+  onSelectSection: (Int) -> Unit,
+  touch: () -> Unit
+) {
+  // Reading frame subscribes this panel to every edit.
+  val panelFrame = frame
+  EditorPanelTitle("Chapters")
+  Text(
+    text = "${book.sections.size} chapters · ${book.totalWords()} words total",
+    fontSize = 13.sp,
+    color = AppleSecondary,
+    modifier = Modifier.padding(bottom = 6.dp)
+  )
+  if (book.sections.isEmpty()) {
+    Text(
+      text = "No chapters yet. Add the first one below.",
+      fontSize = 14.sp,
+      color = AppleInk,
+      modifier = Modifier.padding(vertical = 8.dp)
+    )
+  }
+  book.sections.forEachIndexed { index, section ->
+    val isSelected = index == selectedSection
+    Surface(
+      color = if (isSelected) AppleSurface else AppleBackground,
+      shape = RoundedCornerShape(12.dp),
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(vertical = 3.dp)
+        .clickable { onSelectSection(index) }
+    ) {
+      Row(
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text(
+          text = "${index + 1}. ${section.title.ifBlank { "Untitled" }}",
+          fontSize = 15.sp,
+          fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+          color = AppleInk,
+          modifier = Modifier.weight(1f)
+        )
+        Text(
+          text = "${countWords(section.content)} words",
+          fontSize = 13.sp,
+          color = AppleSecondary
+        )
+      }
+    }
+  }
+  Row(modifier = Modifier.padding(top = 6.dp)) {
+    TextButton(
+      onClick = {
+        val next = EditableSection(
+          id = currentTimeMillis() + book.sections.size,
+          title = "Chapter",
+          orderIndex = book.sections.size,
+          assignedAuthor = displayName
+        )
+        book.sections = book.sections + next
+        onSelectSection(book.sections.lastIndex)
+        touch()
+      }
+    ) {
+      Text("Add chapter", color = BwriterGold)
+    }
+    if (book.sections.size > 1 && selectedSection in book.sections.indices) {
+      TextButton(
+        onClick = {
+          val removed = selectedSection
+          book.sections = book.sections.filterIndexed { i, _ -> i != removed }
+          book.sections.forEachIndexed { i, s -> s.orderIndex = i }
+          onSelectSection(minOf(removed, book.sections.lastIndex))
+          touch()
+        }
+      ) {
+        Text("Delete selected", color = AppleSecondary)
+      }
+      if (selectedSection > 0) {
+        TextButton(
+          onClick = {
+            val list = book.sections.toMutableList()
+            val item = list.removeAt(selectedSection)
+            list.add(selectedSection - 1, item)
+            list.forEachIndexed { i, s -> s.orderIndex = i }
+            book.sections = list
+            onSelectSection(selectedSection - 1)
+            touch()
+          }
+        ) {
+          Text("Move up", color = AppleSecondary)
+        }
+      }
+      if (selectedSection < book.sections.lastIndex) {
+        TextButton(
+          onClick = {
+            val list = book.sections.toMutableList()
+            val item = list.removeAt(selectedSection)
+            list.add(selectedSection + 1, item)
+            list.forEachIndexed { i, s -> s.orderIndex = i }
+            book.sections = list
+            onSelectSection(selectedSection + 1)
+            touch()
+          }
+        ) {
+          Text("Move down", color = AppleSecondary)
+        }
+      }
+    }
+  }
+
+  val section = book.sections.getOrNull(selectedSection)
+  if (section != null) {
+    EditorField("Chapter title", section.title) { section.title = it; touch() }
+    EditorField("Chapter subtitle", section.subtitle) { section.subtitle = it; touch() }
+    Text(
+      text = "CONTENT",
+      fontSize = 12.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = AppleSecondary,
+      modifier = Modifier.padding(top = 14.dp, bottom = 4.dp)
+    )
+    OutlinedTextField(
+      value = section.content,
+      onValueChange = {
+        section.content = it
+        section.wordCount = countWords(it)
+        touch()
+      },
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(300.dp)
+    )
+  }
+}
+
+@Composable
+private fun EditorCastWorldPanel(book: EditableBook, frame: Int, touch: () -> Unit) {
+  // Reading frame subscribes this panel to every edit.
+  val panelFrame = frame
+  EditorPanelTitle("Cast & World")
+  Text(
+    text = "CAST",
+    fontSize = 12.sp,
+    fontWeight = FontWeight.SemiBold,
+    color = AppleSecondary,
+    modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
+  )
+  book.characters.forEachIndexed { index, character ->
+    Surface(
+      color = AppleSurface,
+      shape = RoundedCornerShape(12.dp),
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(vertical = 4.dp)
+    ) {
+      Column(modifier = Modifier.padding(16.dp)) {
+        EditorField("Name", character.name) { character.name = it; touch() }
+        EditorField("Role", character.role) { character.role = it; touch() }
+        EditorField("Physical description", character.physicalDescription, tall = true) {
+          character.physicalDescription = it; touch()
+        }
+        EditorField("Psychology", character.psychologicalDescription, tall = true) {
+          character.psychologicalDescription = it; touch()
+        }
+        EditorField("Backstory", character.backstory, tall = true) {
+          character.backstory = it; touch()
+        }
+        EditorField("Voice and mannerisms", character.voiceAndMannerisms, tall = true) {
+          character.voiceAndMannerisms = it; touch()
+        }
+        EditorField("Archetype", character.intertextualArchetype) {
+          character.intertextualArchetype = it; touch()
+        }
+        EditorField("Other details", character.otherDetails, tall = true) {
+          character.otherDetails = it; touch()
+        }
+        TextButton(
+          onClick = {
+            book.characters = book.characters.filterIndexed { i, _ -> i != index }
+            touch()
+          }
+        ) {
+          Text("Remove character", color = AppleSecondary)
+        }
+      }
+    }
+  }
+  TextButton(
+    onClick = {
+      book.characters = book.characters + EditableCharacter(
+        id = currentTimeMillis() + book.characters.size
+      )
+      touch()
+    }
+  ) {
+    Text("Add character", color = BwriterGold)
+  }
+
+  Text(
+    text = "WORLD",
+    fontSize = 12.sp,
+    fontWeight = FontWeight.SemiBold,
+    color = AppleSecondary,
+    modifier = Modifier.padding(top = 22.dp, bottom = 4.dp)
+  )
+  book.settings.forEachIndexed { index, setting ->
+    Surface(
+      color = AppleSurface,
+      shape = RoundedCornerShape(12.dp),
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(vertical = 4.dp)
+    ) {
+      Column(modifier = Modifier.padding(16.dp)) {
+        EditorField("Location", setting.locationName) { setting.locationName = it; touch() }
+        EditorField("Time period or era", setting.timePeriodOrEra) {
+          setting.timePeriodOrEra = it; touch()
+        }
+        EditorField("Atmosphere and sensory", setting.atmosphereAndSensory, tall = true) {
+          setting.atmosphereAndSensory = it; touch()
+        }
+        EditorField("Architecture and space", setting.architecturalOrSpatialDetails, tall = true) {
+          setting.architecturalOrSpatialDetails = it; touch()
+        }
+        EditorField("Historical and cultural context", setting.historicalOrCulturalContext, tall = true) {
+          setting.historicalOrCulturalContext = it; touch()
+        }
+        EditorField("Intertextual touchstones", setting.targetIntertextualTouchstones, tall = true) {
+          setting.targetIntertextualTouchstones = it; touch()
+        }
+        EditorField("Other notes", setting.otherNotes, tall = true) {
+          setting.otherNotes = it; touch()
+        }
+        TextButton(
+          onClick = {
+            book.settings = book.settings.filterIndexed { i, _ -> i != index }
+            touch()
+          }
+        ) {
+          Text("Remove setting", color = AppleSecondary)
+        }
+      }
+    }
+  }
+  TextButton(
+    onClick = {
+      book.settings = book.settings + EditableSetting(
+        id = currentTimeMillis() + book.settings.size
+      )
+      touch()
+    }
+  ) {
+    Text("Add setting", color = BwriterGold)
   }
 }
 
