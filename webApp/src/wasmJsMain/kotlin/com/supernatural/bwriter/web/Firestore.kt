@@ -117,7 +117,7 @@ private fun firestoreDocText(db: JsAny, path: JsString, callback: (JsString) -> 
   js("{ const F = window.BwriterFirestore; const ref = F.doc(db, ...path.split('/')); F.getDoc(ref).then((snap) => callback(snap.exists() ? JSON.stringify(snap.data()) : '')).catch(() => callback('ERR')); }")
 
 private fun firestoreFindIndexEntry(db: JsAny, collection: JsString, manuscriptId: JsString, emailLower: JsString, callback: (JsString) -> Unit): Unit =
-  js("{ const F = window.BwriterFirestore; const q = F.query(F.collection(db, collection), F.where('manuscriptId', '==', Number(manuscriptId)), F.where('authorEmailLower', '==', emailLower)); F.getDocs(q).then((snap) => { if (snap.empty) { callback(''); } else { const d = snap.docs[0]; callback(JSON.stringify(Object.assign({ __id: d.id }, d.data()))); } }).catch(() => callback('ERR')); }")
+  js("{ const F = window.BwriterFirestore; const q = F.query(F.collection(db, collection), F.where('manuscriptId', '==', Number(manuscriptId)), F.where('authorEmail', '==', emailLower), F.where('authorEmailLower', '==', emailLower)); F.getDocs(q).then((snap) => { if (snap.empty) { callback(''); } else { const d = snap.docs[0]; callback(JSON.stringify(Object.assign({ __id: d.id }, d.data()))); } }).catch(() => callback('ERR')); }")
 
 private fun syncSaveAll(opsJson: JsString, callback: (JsString) -> Unit): Unit =
   js("{ window.BwriterSync.saveAll(opsJson).then(() => callback('1')).catch((e) => { console.error('Bwriter sync failed', e); callback(''); }); }")
