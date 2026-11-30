@@ -6,7 +6,7 @@
 // the next open. Everything else — above all the Firestore and Google
 // API traffic that carries the books themselves — is never cached and
 // always goes to the network.
-const CACHE = 'bwriter-shell-v2';
+const CACHE = 'bwriter-shell-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -25,6 +25,10 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) {
+    return;
+  }
+  if (event.request.cache === 'no-store') {
+    event.respondWith(fetch(event.request));
     return;
   }
   event.respondWith(
