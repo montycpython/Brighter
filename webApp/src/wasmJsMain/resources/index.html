@@ -30,7 +30,12 @@
     // device, and mails them to the studio after sign-in (see
     // window.BwriterReportBoot below). A silent failure is how a broken
     // build sat unnoticed; this record is the site's voice.
-    window.__bwriterBoot = { at: Date.now(), marks: [], errors: [] };
+    var __bwriterPrevErrors = [];
+    try {
+      var __bwriterPrev = JSON.parse(localStorage.getItem('bwriter.bootlog') || 'null');
+      if (__bwriterPrev && __bwriterPrev.errors) __bwriterPrevErrors = __bwriterPrev.errors;
+    } catch (e) { }
+    window.__bwriterBoot = { at: Date.now(), marks: [], errors: [], prevErrors: __bwriterPrevErrors };
     window.__bwriterMark = function (name) {
       try {
         window.__bwriterBoot.marks.push(name + '@' + (Date.now() - window.__bwriterBoot.at));
@@ -506,9 +511,10 @@
       function capturedErrors() {
         try {
           var log = JSON.parse(localStorage.getItem('bwriter.bootlog') || '{}');
-          if (log.errors && log.errors.length) {
+          var errs = (log.prevErrors && log.prevErrors.length) ? log.prevErrors : log.errors;
+          if (errs && errs.length) {
             return ' The page recorded this error: ' +
-              log.errors[log.errors.length - 1].message;
+              errs[errs.length - 1].message;
           }
         } catch (e) { }
         return '';
