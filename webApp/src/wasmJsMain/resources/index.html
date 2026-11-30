@@ -25,6 +25,9 @@
     }
   </style>
   <script>
+    window.__bwriterShellBuild = '2026-11-29.4';
+  </script>
+  <script>
     // Boot capture: installed before anything else on the page. Records
     // startup milestones and every uncaught error, persists them on the
     // device, and mails them to the studio after sign-in (see
@@ -35,7 +38,7 @@
       var __bwriterPrev = JSON.parse(localStorage.getItem('bwriter.bootlog') || 'null');
       if (__bwriterPrev && __bwriterPrev.errors) __bwriterPrevErrors = __bwriterPrev.errors;
     } catch (e) { }
-    window.__bwriterBoot = { at: Date.now(), marks: [], errors: [], prevErrors: __bwriterPrevErrors };
+    window.__bwriterBoot = { at: Date.now(), marks: [], errors: [], prevErrors: __bwriterPrevErrors, shell: window.__bwriterShellBuild || '', ua: navigator.userAgent || '' };
     window.__bwriterMark = function (name) {
       try {
         window.__bwriterBoot.marks.push(name + '@' + (Date.now() - window.__bwriterBoot.at));
@@ -486,6 +489,10 @@
         return false;
       }
     })();
+    try {
+      window.__bwriterBoot.wasmOk = window.__bwriterWasmOk;
+      window.__bwriterMark('wasm-probe');
+    } catch (e) { }
   </script>
 </head>
 <body>
@@ -499,15 +506,69 @@
       update the browser and try again. Your books and your account
       are untouched.
     </p>
+    <pre id="bwriter-diagnostics"
+         style="display:none; text-align: left; white-space: pre-wrap; word-break: break-word; font-size: 12px; line-height: 18px; max-width: 520px; margin: 22px auto 0; padding: 14px; background: #F5F5F7; border: 1px solid #D2D2D7; border-radius: 12px; color: #1D1D1F;"></pre>
+    <button id="bwriter-copy" type="button"
+            style="display:none; margin: 14px auto 0; font-size: 15px; padding: 10px 22px; border: none; border-radius: 999px; background: #1D1D1F; color: #FFFFFF;">Copy report</button>
+    <div id="bwriter-stamp"
+         style="margin-top: 18px; font-size: 12px; color: #6E6E73;"></div>
   </div>
   <script>
     (function () {
       var fallback = document.getElementById('bwriter-fallback');
       var text = document.getElementById('bwriter-fallback-text');
+      var diag = document.getElementById('bwriter-diagnostics');
+      var copyBtn = document.getElementById('bwriter-copy');
+      var stamp = document.getElementById('bwriter-stamp');
+      var reportText = '';
+      function readLog() {
+        try {
+          return JSON.parse(localStorage.getItem('bwriter.bootlog') || '{}');
+        } catch (e) { return {}; }
+      }
+      function renderDiagnostics() {
+        try {
+          var log = readLog();
+          var lines = [];
+          lines.push('Bwriter web — diagnostic report');
+          lines.push('Build: ' + (window.__bwriterShellBuild || 'unknown'));
+          lines.push('Device: ' + (navigator.userAgent || 'unknown'));
+          var wasm = (log.wasmOk === undefined) ? window.__bwriterWasmOk : log.wasmOk;
+          lines.push('WebAssembly GC: ' + (wasm ? 'supported' : 'NOT supported'));
+          lines.push('Online: ' + (navigator.onLine ? 'yes' : 'no'));
+          var conn = navigator.connection;
+          if (conn && conn.effectiveType) lines.push('Connection: ' + conn.effectiveType);
+          if (log.marks && log.marks.length) lines.push('Steps: ' + log.marks.join(', '));
+          if (log.prevErrors && log.prevErrors.length) {
+            lines.push('Previous load error: ' + log.prevErrors[log.prevErrors.length - 1].message);
+          }
+          if (log.errors && log.errors.length) {
+            lines.push('This load error: ' + log.errors[log.errors.length - 1].message);
+          }
+          if (/FBAN|FBAV|Instagram/.test(navigator.userAgent || '')) {
+            lines.push('Note: this page is open inside another app. Open the address in Safari itself.');
+          }
+          reportText = lines.join('\n');
+          diag.textContent = reportText;
+          diag.style.display = 'block';
+          copyBtn.style.display = 'block';
+          stamp.textContent = 'Build ' + (window.__bwriterShellBuild || '');
+        } catch (e) { }
+      }
       function showMessage(msg) {
         text.textContent = msg;
         fallback.style.display = 'block';
+        renderDiagnostics();
       }
+      copyBtn.addEventListener('click', function () {
+        var t = reportText || diag.textContent || '';
+        if (navigator.clipboard && navigator.clipboard.writeText && t) {
+          navigator.clipboard.writeText(t).then(function () {
+            copyBtn.textContent = 'Copied';
+            setTimeout(function () { copyBtn.textContent = 'Copy report'; }, 2000);
+          }, function () { });
+        }
+      });
       function capturedErrors() {
         try {
           var log = JSON.parse(localStorage.getItem('bwriter.bootlog') || '{}');
@@ -546,10 +607,35 @@
           var s = document.createElement('script');
           s.src = 'webApp.js';
           document.body.appendChild(s);
+          var mounted = false;
           new MutationObserver(function () {
-            if (document.querySelector('canvas')) {
+            if (!mounted && document.querySelector('canvas')) {
+              mounted = true;
               fallback.style.display = 'none';
               window.__bwriterMark('app-mounted');
+              setTimeout(function () {
+                if (!window.__bwriterAlive ||
+                    Date.now() - window.__bwriterAlive > 15000) {
+                  window.__bwriterMark('app-dead');
+                  window.__bwriterCapture('boot',
+                    'The app mounted but never reported alive', '');
+                  showMessage(
+                    'Bwriter started but did not come up on this ' +
+                    'device.' + capturedErrors());
+                  var tries = 0;
+                  var recovery = setInterval(function () {
+                    tries += 1;
+                    if (window.__bwriterAlive &&
+                        Date.now() - window.__bwriterAlive <= 15000) {
+                      clearInterval(recovery);
+                      fallback.style.display = 'none';
+                      window.__bwriterMark('app-recovered');
+                    } else if (tries >= 40) {
+                      clearInterval(recovery);
+                    }
+                  }, 3000);
+                }
+              }, 25000);
             }
           }).observe(document.body, { childList: true, subtree: true });
           setTimeout(function () {
@@ -568,9 +654,17 @@
           window.__bwriterMark('bridges-timeout');
           window.__bwriterCapture('boot',
             'Firebase bridges never became ready', '');
-          showMessage(
+          var timeoutMsg =
             'Bwriter could not load its sign-in libraries. Check ' +
-            'the connection and reload the page.' + capturedErrors());
+            'the connection and reload the page.';
+          if (/iPhone|iPad/.test(navigator.userAgent || '')) {
+            timeoutMsg +=
+              ' On an iPhone, a content blocker or iCloud Private ' +
+              'Relay can also hold these libraries back — try ' +
+              'turning the blocker off for this site, or open the ' +
+              'page in a Private tab.';
+          }
+          showMessage(timeoutMsg + capturedErrors());
         }
       }, 100);
     })();
@@ -579,6 +673,36 @@
         navigator.serviceWorker.register('service-worker.js');
       });
     }
+  </script>
+  <script>
+    // Stale-shell self-check: the service worker can serve yesterday's
+    // shell. Once per session, fetch this page with caching disabled and
+    // compare build stamps; if the live shell is newer, update the
+    // worker and reload once, so the phone runs the current build.
+    (function () {
+      try {
+        var mine = window.__bwriterShellBuild || '';
+        if (!mine || sessionStorage.getItem('bwriter.shellcheck')) return;
+        sessionStorage.setItem('bwriter.shellcheck', '1');
+        fetch(window.location.href, { cache: 'no-store' })
+          .then(function (r) { return r.text(); })
+          .then(function (t) {
+            var m = t.match(/__bwriterShellBuild = '([^']+)'/);
+            if (m && m[1] !== mine) {
+              window.__bwriterMark('shell-stale');
+              if (navigator.serviceWorker &&
+                  navigator.serviceWorker.getRegistration) {
+                navigator.serviceWorker.getRegistration()
+                  .then(function (reg) { if (reg) return reg.update(); })
+                  .then(function () { window.location.reload(); });
+              } else {
+                window.location.reload();
+              }
+            }
+          })
+          .catch(function () { });
+      } catch (e) { }
+    })();
   </script>
 </body>
 </html>

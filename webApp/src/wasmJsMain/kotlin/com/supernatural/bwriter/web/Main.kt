@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.ComposeViewport
 import com.supernatural.bwriter.data.bisnFor
 import kotlinx.browser.document
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
@@ -53,8 +54,18 @@ fun main() {
   }
 }
 
+private fun stampAlive() {
+  js("window.__bwriterAlive = Date.now()")
+}
+
 @Composable
 fun App() {
+  LaunchedEffect(Unit) {
+    while (true) {
+      stampAlive()
+      delay(5000)
+    }
+  }
   BwriterTheme {
     Surface(
       modifier = Modifier.fillMaxSize(),
