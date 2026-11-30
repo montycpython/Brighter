@@ -513,6 +513,11 @@
         } catch (e) { }
         return '';
       }
+      if (capturedErrors()) {
+        showMessage(
+          'Bwriter ran into a problem on this device.' +
+          capturedErrors());
+      }
       if (!window.__bwriterWasmOk) {
         window.__bwriterMark('wasm-unsupported');
         showMessage(
