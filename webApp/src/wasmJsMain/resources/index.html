@@ -49,8 +49,32 @@
       try {
         window.__bwriterBoot.errors.push({ kind: kind, message: String(message || ''), stack: String(stack || '') });
         if (window.__bwriterBoot.errors.length > 20) window.__bwriterBoot.errors.shift();
+        window.__bwriterBoot.code = window.__bwriterCaseCode();
         localStorage.setItem('bwriter.bootlog', JSON.stringify(window.__bwriterBoot));
       } catch (e) { }
+    };
+    // The support code: one short code per failure case, minted at the
+    // first recorded error and kept on the device across reloads, so the
+    // user can give it to whoever is helping and that helper can pull up
+    // this exact case. It clears only when a report has gone out.
+    window.__bwriterCaseCode = function () {
+      try {
+        var c = localStorage.getItem('bwriter.casecode');
+        if (!c) {
+          var alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+          var buf = new Uint8Array(6);
+          if (window.crypto && window.crypto.getRandomValues) {
+            window.crypto.getRandomValues(buf);
+          } else {
+            for (var i = 0; i < 6; i++) buf[i] = Math.floor(Math.random() * 256);
+          }
+          var raw = '';
+          for (var j = 0; j < 6; j++) raw += alphabet[buf[j] % 32];
+          c = 'BW-' + raw.slice(0, 3) + '-' + raw.slice(3);
+          localStorage.setItem('bwriter.casecode', c);
+        }
+        return c;
+      } catch (e) { return ''; }
     };
     window.addEventListener('error', function (ev) {
       window.__bwriterCapture('error', ev.message, ev.error && ev.error.stack);
@@ -451,13 +475,15 @@
           senderEmail: email,
           senderName: 'Bwriter Web',
           subject: 'Site report: web boot errors',
-          body: 'Boot marks: ' + (log.marks || []).join(', ') +
+          body: 'Support code: ' + (log.code || localStorage.getItem('bwriter.casecode') || '') +
+            '\n\nBoot marks: ' + (log.marks || []).join(', ') +
             '\n\nErrors:\n' + lines.join('\n\n'),
           timestamp: Date.now(),
           isRead: false,
           messageType: 'SITE_REPORT'
         });
         localStorage.removeItem('bwriter.bootlog');
+        localStorage.removeItem('bwriter.casecode');
       } catch (e) { }
     };
     window.__bwriterBridgesReady = true;
@@ -506,6 +532,10 @@
       update the browser and try again. Your books and your account
       are untouched.
     </p>
+    <div id="bwriter-codewrap" style="display:none; margin-top: 22px;">
+      <div style="font-size: 13px; letter-spacing: 1px; color: #6E6E73;">GIVE THIS CODE TO SUPPORT</div>
+      <div id="bwriter-casecode" style="font-size: 30px; font-weight: bold; letter-spacing: 3px; margin-top: 6px;"></div>
+    </div>
     <pre id="bwriter-diagnostics"
          style="display:none; text-align: left; white-space: pre-wrap; word-break: break-word; font-size: 12px; line-height: 18px; max-width: 520px; margin: 22px auto 0; padding: 14px; background: #F5F5F7; border: 1px solid #D2D2D7; border-radius: 12px; color: #1D1D1F;"></pre>
     <button id="bwriter-copy" type="button"
@@ -520,6 +550,8 @@
       var diag = document.getElementById('bwriter-diagnostics');
       var copyBtn = document.getElementById('bwriter-copy');
       var stamp = document.getElementById('bwriter-stamp');
+      var codeWrap = document.getElementById('bwriter-codewrap');
+      var codeEl = document.getElementById('bwriter-casecode');
       var reportText = '';
       function readLog() {
         try {
@@ -531,6 +563,12 @@
           var log = readLog();
           var lines = [];
           lines.push('Bwriter web — diagnostic report');
+          var cc = window.__bwriterCaseCode ? window.__bwriterCaseCode() : '';
+          if (cc) {
+            lines.push('Support code: ' + cc);
+            codeEl.textContent = cc;
+            codeWrap.style.display = 'block';
+          }
           lines.push('Build: ' + (window.__bwriterShellBuild || 'unknown'));
           lines.push('Device: ' + (navigator.userAgent || 'unknown'));
           var wasm = (log.wasmOk === undefined) ? window.__bwriterWasmOk : log.wasmOk;
