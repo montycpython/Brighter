@@ -142,7 +142,7 @@ fun restoreFromDrive(email: String, onDone: (Int) -> Unit) {
             "\"birthId\":${orgJsonQuote(birthId)}," +
             "\"payload\":${orgJsonQuote(payload)}," +
             "\"updatedAt\":$driveUpdated}}"
-          FirestoreBooks.saveAll("[$op]") { saved ->
+          FirestoreBooks.saveAll("[$op]") { saved, _ ->
             if (saved) restored++
             next()
           }
