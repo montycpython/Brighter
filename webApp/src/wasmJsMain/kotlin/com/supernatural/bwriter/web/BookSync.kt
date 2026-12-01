@@ -314,9 +314,10 @@ object BookSync {
     }
 
     val opsJson = ops.joinToString(",", "[", "]")
-    FirestoreBooks.saveAll(opsJson) { saved ->
+    FirestoreBooks.saveAll(opsJson) { saved, error ->
       if (!saved) {
-        onDone(false, "The save did not land. Nothing was submitted.")
+        val detail = if (error.isBlank()) "" else " ($error)"
+        onDone(false, "The save did not land. Nothing was submitted.$detail")
         return@saveAll
       }
       book.prevStampHash = prevStampHash
@@ -464,7 +465,7 @@ fun recordApprovalUnits(
         )
         prevHash = hash
       }
-      FirestoreBooks.saveAll(ops.joinToString(",", "[", "]")) { saved ->
+      FirestoreBooks.saveAll(ops.joinToString(",", "[", "]")) { saved, _ ->
         onDone(if (saved) "WRITTEN" else "FAILED")
       }
     }

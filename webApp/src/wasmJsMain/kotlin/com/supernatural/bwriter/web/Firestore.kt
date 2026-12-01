@@ -120,7 +120,7 @@ private fun firestoreFindIndexEntry(db: JsAny, collection: JsString, manuscriptI
   js("{ const F = window.BwriterFirestore; const q = F.query(F.collection(db, collection), F.where('manuscriptId', '==', Number(manuscriptId)), F.where('authorEmail', '==', emailLower), F.where('authorEmailLower', '==', emailLower)); F.getDocs(q).then((snap) => { if (snap.empty) { callback(''); } else { const d = snap.docs[0]; callback(JSON.stringify(Object.assign({ __id: d.id }, d.data()))); } }).catch(() => callback('ERR')); }")
 
 private fun syncSaveAll(opsJson: JsString, callback: (JsString) -> Unit): Unit =
-  js("{ window.BwriterSync.saveAll(opsJson).then(() => callback('1')).catch((e) => { console.error('Bwriter sync failed', e); callback(''); }); }")
+  js("{ window.BwriterSync.saveAll(opsJson).then(() => callback('1')).catch((e) => { console.error('Bwriter sync failed', e); const msg = (e && e.message) ? e.message : ('' + e); if (window.__bwriterCapture) { window.__bwriterCapture('save', msg); } callback('ERR:' + msg); }); }")
 
 
 private fun firestoreCollectionText(db: JsAny, name: JsString, callback: (JsString) -> Unit): Unit =
@@ -178,9 +178,14 @@ object FirestoreBooks {
   }
 
   /** Performs the sync's writes in order; delivers true when all landed. */
-  fun saveAll(opsJson: String, onDone: (Boolean) -> Unit) {
+  fun saveAll(opsJson: String, onDone: (Boolean, String) -> Unit) {
     syncSaveAll(opsJson.toJsString()) { result ->
-      onDone(result.toString() == "1")
+      val text = result.toString()
+      if (text == "1") {
+        onDone(true, "")
+      } else {
+        onDone(false, text.removePrefix("ERR:"))
+      }
     }
   }
 

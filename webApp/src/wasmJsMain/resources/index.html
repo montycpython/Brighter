@@ -25,7 +25,7 @@
     }
   </style>
   <script>
-    window.__bwriterShellBuild = '2026-11-29.4';
+    window.__bwriterShellBuild = '2026-12-01.1';
   </script>
   <script>
     // Boot capture: installed before anything else on the page. Records
@@ -191,11 +191,17 @@
         const F = window.BwriterFirestore;
         const db = F.getFirestore(window.BwriterFirebase.getApp());
         const ops = JSON.parse(opsJson);
-        for (const op of ops) {
-          if (op.add) {
-            await F.addDoc(F.collection(db, op.path), op.data);
-          } else {
-            await F.setDoc(F.doc(db, ...op.path.split('/')), op.data);
+        for (let i = 0; i < ops.length; i++) {
+          const op = ops[i];
+          try {
+            if (op.add) {
+              await F.addDoc(F.collection(db, op.path), op.data);
+            } else {
+              await F.setDoc(F.doc(db, ...op.path.split('/')), op.data);
+            }
+          } catch (e) {
+            throw new Error('write ' + (i + 1) + ' of ' + ops.length +
+              ' (' + op.path + '): ' + (e && e.message ? e.message : e));
           }
         }
       }
