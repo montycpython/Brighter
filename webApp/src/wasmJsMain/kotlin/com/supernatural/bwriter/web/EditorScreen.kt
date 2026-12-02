@@ -46,6 +46,9 @@ private const val PANEL_FRONT_MATTER = 2
 private const val PANEL_CHAPTERS = 3
 private const val PANEL_CAST_WORLD = 4
 
+/** A book must run to more than this many words before it can be submitted. */
+private const val SUBMISSION_WORD_FLOOR = 5000
+
 /**
  * The book editor, arranged as a dashboard: an overview of the open
  * book, then focused panels for the book details, the front matter,
@@ -54,8 +57,9 @@ private const val PANEL_CAST_WORLD = 4
  * draft on this device (see LocalDrafts) and nothing reaches the
  * cloud while the author works. The Submit button is the one cloud
  * action — it signs the book with the account's author key and runs
- * the same stamp-and-submit path the Android app uses. Monetary
- * features are not here; they live on Android.
+ * the same stamp-and-submit path the Android app uses. It refuses a
+ * book at or under the submission word floor before anything leaves
+ * the device. Monetary features are not here; they live on Android.
  */
 @Composable
 fun EditorScreen(
@@ -140,20 +144,25 @@ fun EditorScreen(
       }
       Button(
         onClick = {
-          driveWarmToken()
-          val scalar = unlockedHex.hexToBytes()
-          if (scalar == null) {
-            notice = "Unlock your author key to submit."
+          val words = book.totalWords()
+          if (words <= SUBMISSION_WORD_FLOOR) {
+            notice = "This book stands at $words words. A book must run to more than 5,000 words before it can be submitted — nothing has been sent."
           } else {
-            busy = true
-            notice = "Submitting…"
-            BookSync.save(email, displayName, book, scalar) { success, message ->
-              busy = false
-              notice = message
-              if (success) {
-                LocalDrafts.clear(email, book.birthId)
-                draftNote = ""
-                revision++
+            driveWarmToken()
+            val scalar = unlockedHex.hexToBytes()
+            if (scalar == null) {
+              notice = "Unlock your author key to submit."
+            } else {
+              busy = true
+              notice = "Submitting…"
+              BookSync.save(email, displayName, book, scalar) { success, message ->
+                busy = false
+                notice = message
+                if (success) {
+                  LocalDrafts.clear(email, book.birthId)
+                  draftNote = ""
+                  revision++
+                }
               }
             }
           }
