@@ -37,6 +37,8 @@ import com.supernatural.bwriter.crypto.hexToBytes
 import com.supernatural.bwriter.crypto.toHex
 import com.supernatural.bwriter.currentTimeMillis
 import com.supernatural.bwriter.randomUuidString
+import kotlin.js.js
+import kotlin.js.toJsString
 
 private val WORK_TYPES = listOf("NOVEL", "BIOGRAPHY", "DOCUMENTARY", "MANUAL")
 
@@ -45,6 +47,7 @@ private const val PANEL_DETAILS = 1
 private const val PANEL_FRONT_MATTER = 2
 private const val PANEL_CHAPTERS = 3
 private const val PANEL_CAST_WORLD = 4
+private const val PANEL_AI_STUDIO = 5
 
 /** A book must run to more than this many words before it can be submitted. */
 private const val SUBMISSION_WORD_FLOOR = 5000
@@ -95,6 +98,11 @@ fun EditorScreen(
   var revision by remember { mutableStateOf(0) }
   var panel by remember { mutableStateOf(PANEL_OVERVIEW) }
   var selectedSection by remember { mutableStateOf(0) }
+  // The studio pick survives a trip to Cast & World and back: the
+  // author fills in a detail there, then returns to the same prompt.
+  var studioMode by remember { mutableStateOf(STUDIO_WHOLE) }
+  var studioCharacter by remember { mutableStateOf(0) }
+  var studioSetting by remember { mutableStateOf(0) }
   var notice by remember { mutableStateOf("") }
   var busy by remember { mutableStateOf(false) }
   var unlockedHex by remember { mutableStateOf("") }
@@ -196,6 +204,9 @@ fun EditorScreen(
           EditorSegmentButton("Chapters", panel == PANEL_CHAPTERS) { panel = PANEL_CHAPTERS }
           EditorSegmentButton("Cast & World", panel == PANEL_CAST_WORLD) {
             panel = PANEL_CAST_WORLD
+          }
+          EditorSegmentButton("AI Studio", panel == PANEL_AI_STUDIO) {
+            panel = PANEL_AI_STUDIO
           }
         }
       }
@@ -321,6 +332,17 @@ fun EditorScreen(
             touch = { touch() }
           )
           PANEL_CAST_WORLD -> EditorCastWorldPanel(book, editFrame) { touch() }
+          PANEL_AI_STUDIO -> EditorAiStudioPanel(
+            book = book,
+            displayName = displayName,
+            frame = editFrame,
+            mode = studioMode,
+            onMode = { studioMode = it },
+            characterIndex = studioCharacter,
+            onCharacter = { studioCharacter = it },
+            settingIndex = studioSetting,
+            onSetting = { studioSetting = it }
+          )
           else -> EditorOverviewPanel(book, displayName, editFrame) { panel = it }
         }
         Spacer(modifier = Modifier.height(48.dp))
@@ -431,6 +453,10 @@ private fun EditorOverviewPanel(
     title = "Cast & World",
     detail = "${book.characters.size} characters · ${book.settings.size} settings"
   ) { onOpenPanel(PANEL_CAST_WORLD) }
+  EditorEntryCard(
+    title = "AI Studio",
+    detail = "Prompts from your cast and world, to take to any model"
+  ) { onOpenPanel(PANEL_AI_STUDIO) }
 }
 
 @Composable
@@ -810,6 +836,184 @@ private fun EditorCastWorldPanel(book: EditableBook, frame: Int, touch: () -> Un
     Text("Add setting", color = BwriterGold)
   }
 }
+
+/**
+ * The AI studio: pick a character, a setting, or the whole cast and
+ * world, and the prompt is composed on this device from the book's
+ * own fields (see AiStudio.kt) — no network, no cloud, no key. The
+ * prompt sits in a read-only field the author can select and copy,
+ * with a Copy button that uses the clipboard where the device
+ * offers it. The prompt is derived, never stored, so it always
+ * reflects the latest edit.
+ */
+@Composable
+private fun EditorAiStudioPanel(
+  book: EditableBook,
+  displayName: String,
+  frame: Int,
+  mode: Int,
+  onMode: (Int) -> Unit,
+  characterIndex: Int,
+  onCharacter: (Int) -> Unit,
+  settingIndex: Int,
+  onSetting: (Int) -> Unit
+) {
+  // Reading frame subscribes this panel to every edit.
+  val panelFrame = frame
+  var copyNote by remember { mutableStateOf("") }
+  EditorPanelTitle("AI Studio")
+  Text(
+    text = "Pick a character, a setting, or the whole cast and world. " +
+      "The prompt is composed on this device from your book — " +
+      "nothing is sent anywhere. Copy it and take it to any model you choose.",
+    fontSize = 14.sp,
+    color = AppleSecondary,
+    modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
+  )
+
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .horizontalScroll(rememberScrollState())
+  ) {
+    Surface(
+      color = Color(0xFFE8E8ED),
+      shape = RoundedCornerShape(10.dp)
+    ) {
+      Row(modifier = Modifier.padding(2.dp)) {
+        EditorSegmentButton("Character", mode == STUDIO_CHARACTER) {
+          onMode(STUDIO_CHARACTER)
+        }
+        EditorSegmentButton("Setting", mode == STUDIO_SETTING) {
+          onMode(STUDIO_SETTING)
+        }
+        EditorSegmentButton("Whole cast", mode == STUDIO_CAST) {
+          onMode(STUDIO_CAST)
+        }
+        EditorSegmentButton("Whole world", mode == STUDIO_WORLD) {
+          onMode(STUDIO_WORLD)
+        }
+        EditorSegmentButton("Cast & world", mode == STUDIO_WHOLE) {
+          onMode(STUDIO_WHOLE)
+        }
+      }
+    }
+  }
+
+  if (mode == STUDIO_CHARACTER) {
+    if (book.characters.isEmpty()) {
+      Text(
+        text = "No characters yet — add one in Cast & World first.",
+        fontSize = 14.sp,
+        color = AppleInk,
+        modifier = Modifier.padding(top = 12.dp)
+      )
+    } else {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(top = 10.dp)
+          .horizontalScroll(rememberScrollState())
+      ) {
+        book.characters.forEachIndexed { index, character ->
+          EditorSegmentButton(
+            character.name.ifBlank { "Unnamed character" },
+            index == characterIndex
+          ) { onCharacter(index) }
+        }
+      }
+    }
+  }
+  if (mode == STUDIO_SETTING) {
+    if (book.settings.isEmpty()) {
+      Text(
+        text = "No settings yet — add one in Cast & World first.",
+        fontSize = 14.sp,
+        color = AppleInk,
+        modifier = Modifier.padding(top = 12.dp)
+      )
+    } else {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(top = 10.dp)
+          .horizontalScroll(rememberScrollState())
+      ) {
+        book.settings.forEachIndexed { index, setting ->
+          EditorSegmentButton(
+            setting.locationName.ifBlank { "Unnamed setting" },
+            index == settingIndex
+          ) { onSetting(index) }
+        }
+      }
+    }
+  }
+
+  val prompt = composeStudioPrompt(book, displayName, mode, characterIndex, settingIndex)
+  if (prompt.isBlank()) {
+    Text(
+      text = "Nothing to compose from yet — add characters and settings " +
+        "in Cast & World, then come back here.",
+      fontSize = 14.sp,
+      color = AppleInk,
+      modifier = Modifier.padding(top = 14.dp)
+    )
+  } else {
+    Text(
+      text = "PROMPT",
+      fontSize = 12.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = AppleSecondary,
+      modifier = Modifier.padding(top = 14.dp, bottom = 4.dp)
+    )
+    OutlinedTextField(
+      value = prompt,
+      onValueChange = {},
+      readOnly = true,
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(340.dp)
+    )
+    Row(
+      modifier = Modifier.padding(top = 10.dp),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Button(
+        onClick = {
+          if (clipboardAvailableJs().toString() == "yes") {
+            copyTextJs(prompt.toJsString())
+            copyNote = "Copied to clipboard — paste it into any model."
+          } else {
+            copyNote = "Clipboard is not available here — " +
+              "select the text above and copy it by hand."
+          }
+        },
+        colors = ButtonDefaults.buttonColors(
+          containerColor = AppleInk,
+          contentColor = Color.White
+        )
+      ) {
+        Text("Copy prompt")
+      }
+      if (copyNote.isNotBlank()) {
+        Text(
+          text = copyNote,
+          fontSize = 13.sp,
+          color = AppleSecondary,
+          modifier = Modifier.padding(start = 12.dp)
+        )
+      }
+    }
+  }
+}
+
+/** Whether the device offers navigator.clipboard.writeText: "yes" or "no". */
+private fun clipboardAvailableJs(): kotlin.js.JsString =
+  js("{ return (navigator.clipboard && navigator.clipboard.writeText) ? 'yes' : 'no'; }")
+
+/** Copies text to the clipboard; call only after clipboardAvailableJs says yes. */
+private fun copyTextJs(text: kotlin.js.JsString): Unit =
+  js("{ navigator.clipboard.writeText(text); }")
 
 @Composable
 private fun EditorField(
