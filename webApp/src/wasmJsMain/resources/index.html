@@ -25,7 +25,7 @@
     }
   </style>
   <script>
-    window.__bwriterShellBuild = '2026-12-02.2';
+    window.__bwriterShellBuild = '2026-12-02.3';
   </script>
   <script>
     // Boot capture: installed before anything else on the page. Records
@@ -76,17 +76,43 @@
         return c;
       } catch (e) { return ''; }
     };
-    // Clearing a reported record means clearing it in memory too:
-    // marks and captures persist the in-memory record, so leaving its
-    // errors behind would resurrect a reported failure on the next
-    // mark or capture.
-    window.__bwriterClearRecord = function () {
+    // Clearing a reported record means removing exactly what was
+    // posted: errors captured after the report was read stay in the
+    // record for the next report, instead of being wiped unreported.
+    // The record and its support code clear only once nothing
+    // reportable remains. Marks and captures persist the in-memory
+    // record, so the in-memory errors are cleared with the stored ones.
+    window.__bwriterClearRecord = function (posted) {
       try {
-        window.__bwriterBoot.errors = [];
-        window.__bwriterBoot.prevErrors = [];
-        window.__bwriterBoot.code = '';
-        localStorage.removeItem('bwriter.bootlog');
-        localStorage.removeItem('bwriter.casecode');
+        var live = window.__bwriterBoot;
+        var same = function (a, b) { return JSON.stringify(a) === JSON.stringify(b); };
+        if (posted) {
+          var pe = posted.errors || [];
+          var drop = 0;
+          while (drop < pe.length && drop < live.errors.length &&
+              same(live.errors[drop], pe[drop])) drop++;
+          // The posted errors are a prefix of the live ones only when
+          // nothing replaced the record meanwhile; otherwise leave the
+          // record alone rather than deleting blind.
+          if (drop === pe.length) {
+            live.errors = live.errors.slice(drop);
+            var pp = posted.prevErrors || [];
+            var pdrop = 0;
+            while (pdrop < pp.length && pdrop < live.prevErrors.length &&
+                same(live.prevErrors[pdrop], pp[pdrop])) pdrop++;
+            if (pdrop === pp.length) live.prevErrors = live.prevErrors.slice(pdrop);
+          }
+        } else {
+          live.errors = [];
+          live.prevErrors = [];
+        }
+        if (live.errors.length === 0 && live.prevErrors.length === 0) {
+          live.code = '';
+          localStorage.removeItem('bwriter.bootlog');
+          localStorage.removeItem('bwriter.casecode');
+        } else {
+          localStorage.setItem('bwriter.bootlog', JSON.stringify(live));
+        }
       } catch (e) { }
     };
     // Layer 2 hook: the module defines window.BwriterReportFailure
@@ -509,7 +535,7 @@
           isRead: false,
           messageType: 'SITE_REPORT'
         });
-        window.__bwriterClearRecord();
+        window.__bwriterClearRecord(log);
       } catch (e) { }
     };
     // Layer 2 — automatic failure reports: when the on-device record
@@ -517,9 +543,10 @@
     // a broken boot or a refused save reaches the studio without the
     // user reading anything aloud or signing in. Needs only the
     // console moves completed 2026-11-30 (anonymous sign-in, and a
-    // write-only `reports` collection). On success the record is
-    // cleared, so the sign-in mail path finds nothing to send; on any
-    // failure the record stays, and that path remains the fallback.
+    // write-only `reports` collection). On success the posted errors
+    // leave the record, so the sign-in mail path finds nothing already
+    // sent; on any failure the record stays, and that path remains the
+    // fallback.
     window.BwriterReportFailure = async () => {
       if (window.__bwriterReporting) return;
       window.__bwriterReporting = true;
@@ -531,30 +558,23 @@
           (log.prevErrors && log.prevErrors.length);
         if (!hasErrors) return;
         const F = window.BwriterFirestore;
-        const auth = window.BwriterFirebase.getAuth(window.BwriterFirebase.getApp());
-        const db = F.getFirestore(window.BwriterFirebase.getApp());
+        // The app is initialized by the Kotlin side (FirebaseAuth.start),
+        // which triggers this reporter; if it has not run yet, leave the
+        // record for a later trigger instead of failing the report.
+        let app;
+        try {
+          app = window.BwriterFirebase.getApp();
+        } catch (e) {
+          return;
+        }
+        const auth = window.BwriterFirebase.getAuth(app);
+        const db = F.getFirestore(app);
         // Auth state restores asynchronously: a null currentUser may
-        // mean "signed out" or "not yet restored". Wait for the first
-        // auth callback before deciding, so an anonymous sign-in never
+        // mean "signed out" or "not yet restored". Wait for the SDK's
+        // settled state before deciding, so an anonymous sign-in never
         // displaces a Google session still restoring.
-        const user = await new Promise((resolve) => {
-          if (auth.currentUser) { resolve(auth.currentUser); return; }
-          let done = false;
-          let unsub = null;
-          const finish = (u) => {
-            if (done) return;
-            done = true;
-            try { if (unsub) unsub(); } catch (e) { }
-            resolve(u || null);
-          };
-          try {
-            unsub = window.BwriterFirebase.onAuthStateChanged(auth, finish);
-            // The callback may fire synchronously on registration; if
-            // it already did, unsubscribe now that the handle exists.
-            if (done) { try { unsub(); } catch (e) { } }
-          } catch (e) { finish(null); return; }
-          setTimeout(() => finish(auth.currentUser || null), 5000);
-        });
+        await auth.authStateReady();
+        const user = auth.currentUser;
         let uid = user ? user.uid : '';
         let email = (user && user.email) ? user.email : '';
         if (!user) {
@@ -583,7 +603,7 @@
           errors: (log.errors || []).slice(-20),
           prevErrors: (log.prevErrors || []).slice(-20)
         });
-        window.__bwriterClearRecord();
+        window.__bwriterClearRecord(log);
       } catch (e) {
         try { window.__bwriterMark('report-failed'); } catch (e2) { }
       } finally {
@@ -592,9 +612,9 @@
     };
     window.__bwriterBridgesReady = true;
     window.__bwriterMark('bridges-ready');
-    // A failure from the previous load posts itself now, on the next
-    // successful boot, with no sign-in needed (Layer 2).
-    window.__bwriterMaybeReport();
+    // The next-boot report is NOT triggered here: the Firebase app is
+    // initialized by the Kotlin side (FirebaseAuth.start), so a call
+    // now would find no app; it triggers from there instead.
   </script>
   <!-- KaTeX from the jsDelivr CDN. The browser LaTeX renderer: the shared
        parser hands the web reader the same math segments Android renders

@@ -61,6 +61,13 @@ private fun firebaseObserveAuth(auth: JsAny, callback: (JsString?) -> Unit): Uni
 private fun reportBoot(email: JsString): Unit =
   js("{ if (window.BwriterReportBoot) { window.BwriterReportBoot(email); } }")
 
+// Hands the boot record to the page's failure reporter: the app is
+// initialized by now, so a previous load's failure posts itself to the
+// reports collection with no sign-in needed (Layer 2). The reporter
+// waits for settled auth state, so calling it here is safe.
+private fun reportFailures(): Unit =
+  js("{ if (window.__bwriterMaybeReport) { window.__bwriterMaybeReport(); } }")
+
 /** The signed-in user's identity. Driven solely by onAuthStateChanged. */
 object AuthState {
   var email: String? by mutableStateOf(null)
@@ -97,6 +104,7 @@ object FirebaseAuth {
         if (email.isNotBlank()) reportBoot(email.toJsString())
       }
     }
+    reportFailures()
   }
 
   fun signInWithGoogle() = firebaseSignInWithGoogle(auth)
