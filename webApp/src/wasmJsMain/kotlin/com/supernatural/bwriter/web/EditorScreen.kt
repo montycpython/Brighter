@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.supernatural.bwriter.crypto.hexToBytes
 import com.supernatural.bwriter.crypto.toHex
 import com.supernatural.bwriter.currentTimeMillis
+import com.supernatural.bwriter.randomUuidString
 
 private val WORK_TYPES = listOf("NOVEL", "BIOGRAPHY", "DOCUMENTARY", "MANUAL")
 
@@ -49,7 +50,10 @@ private const val PANEL_CAST_WORLD = 4
  * The book editor, arranged as a dashboard: an overview of the open
  * book, then focused panels for the book details, the front matter,
  * the chapters, and cast & world — the same separation the Android
- * app keeps. Books are saved with the account's author key through
+ * app keeps. Editing is local first: every change persists to a
+ * draft on this device (see LocalDrafts) and nothing reaches the
+ * cloud while the author works. The Submit button is the one cloud
+ * action — it signs the book with the account's author key and runs
  * the same stamp-and-submit path the Android app uses. Monetary
  * features are not here; they live on Android.
  */
@@ -61,7 +65,29 @@ fun EditorScreen(
   onBack: () -> Unit,
   onOpenKey: () -> Unit
 ) {
-  var book by remember { mutableStateOf(initial) }
+  val startState = remember {
+    if (initial.birthId.isBlank()) {
+      initial.birthId = randomUuidString()
+    }
+    val draft = LocalDrafts.load(email, initial.birthId)
+    val restored = if (draft != null && draft.second > initial.updatedAt) {
+      parseEditableBook(draft.first)
+    } else {
+      null
+    }
+    (restored ?: initial) to (restored != null)
+  }
+  var book by remember { mutableStateOf(startState.first) }
+  var draftNote by remember {
+    mutableStateOf(
+      if (startState.second) {
+        "Draft restored from this device — it has not been submitted since it was saved."
+      } else {
+        ""
+      }
+    )
+  }
+  var lastDraftSave by remember { mutableStateOf(0L) }
   var revision by remember { mutableStateOf(0) }
   var panel by remember { mutableStateOf(PANEL_OVERVIEW) }
   var selectedSection by remember { mutableStateOf(0) }
@@ -71,9 +97,19 @@ fun EditorScreen(
   var unlockPass by remember { mutableStateOf("") }
   val hasKey = KeyVault.sealed(email) != null
 
+  fun persistDraft() {
+    LocalDrafts.store(
+      email, book.birthId, buildPayload(book, email, displayName), book.updatedAt
+    )
+  }
+
   fun touch() {
     book.updatedAt = currentTimeMillis()
     revision++
+    if (book.updatedAt - lastDraftSave >= 3000L) {
+      lastDraftSave = book.updatedAt
+      persistDraft()
+    }
   }
 
   Column(
@@ -91,19 +127,33 @@ fun EditorScreen(
         Text(text = "‹  My Books", color = BwriterGold, fontSize = 16.sp)
       }
       Spacer(modifier = Modifier.weight(1f))
+      TextButton(
+        onClick = {
+          persistDraft()
+          lastDraftSave = book.updatedAt
+          draftNote = "Draft saved on this device. Nothing has been submitted."
+        },
+        enabled = !busy
+      ) {
+        Text("Save Draft", color = BwriterGold, fontSize = 15.sp)
+      }
       Button(
         onClick = {
           driveWarmToken()
           val scalar = unlockedHex.hexToBytes()
           if (scalar == null) {
-            notice = "Unlock your author key to save."
+            notice = "Unlock your author key to submit."
           } else {
             busy = true
-            notice = "Saving…"
+            notice = "Submitting…"
             BookSync.save(email, displayName, book, scalar) { success, message ->
               busy = false
               notice = message
-              if (success) revision++
+              if (success) {
+                LocalDrafts.clear(email, book.birthId)
+                draftNote = ""
+                revision++
+              }
             }
           }
         },
@@ -113,7 +163,7 @@ fun EditorScreen(
           contentColor = Color.White
         )
       ) {
-        Text("Save & Submit")
+        Text("Submit")
       }
     }
 
@@ -158,6 +208,14 @@ fun EditorScreen(
             modifier = Modifier.padding(top = 6.dp)
           )
         }
+        if (draftNote.isNotBlank()) {
+          Text(
+            text = draftNote,
+            fontSize = 13.sp,
+            color = AppleSecondary,
+            modifier = Modifier.padding(top = 4.dp)
+          )
+        }
 
         if (!hasKey) {
           Surface(
@@ -196,7 +254,8 @@ fun EditorScreen(
           ) {
             Column(modifier = Modifier.padding(20.dp)) {
               Text(
-                text = "Unlock your author key to save.",
+                text = "Unlock your author key to submit. " +
+                  "Drafts save on this device without it.",
                 fontSize = 14.sp,
                 color = AppleInk
               )

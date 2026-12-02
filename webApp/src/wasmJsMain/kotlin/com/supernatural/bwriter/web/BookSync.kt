@@ -11,19 +11,22 @@ import com.supernatural.bwriter.currentTimeMillis
 import com.supernatural.bwriter.randomUuidString
 
 /**
- * Save & submit, mirroring the Android sync step for step: standing is
+ * Submit, mirroring the Android sync step for step: standing is
  * proven first, the stamp is computed over the payload built from the
  * book's current (previous) stamp fields, the chain advances, and the
  * writes land in the same order — cloud backup, the index entry in its
- * routed collection, the full text, a version snapshot, and the studio
- * notification. Routing follows Android's: a book already pending stays
- * pending, an approved book whose content changed returns to pending
- * for re-approval, the Editor in Chief's books go straight to the
- * registry, and new books go to pending.
+ * routed collection, the full text, and a version snapshot. This runs
+ * only when the author presses Submit: editing persists to a local
+ * draft on the device (see LocalDrafts) and never reaches the cloud,
+ * and a submission sends no notification mail — the pending queue
+ * itself is the Editor in Chief's notice. Routing follows Android's:
+ * a book already pending stays pending, an approved book whose
+ * content changed returns to pending for re-approval, the Editor in
+ * Chief's books go straight to the registry, and new books go to
+ * pending.
  */
 object BookSync {
 
-  private const val STUDIO_EMAIL = "author.studio@bwriter.io"
   private const val COL_PENDING = "registryPending"
   private const val COL_REGISTRY = "registry"
 
@@ -282,37 +285,6 @@ object BookSync {
         )
       )
     )
-    if (!isEic) {
-      val mailId = randomUuidString()
-      val visibility = if (book.isPublicInCommunity) "Public Global Registry" else "Private"
-      val body = "Author $displayName ($email) synced '${book.title}' to the cloud registry." +
-        "\n\nVisibility: $visibility" +
-        "\nStatus: ${book.manuscriptStatus}" +
-        "\nWords: $totalWords" +
-        "\nFile ID: $fileId"
-      ops.add(
-        opJson(
-          "mail/$mailId",
-          dataJson(
-            listOf(
-              "id" to mailId,
-              "recipientEmail" to STUDIO_EMAIL,
-              "recipientEmailDisplay" to STUDIO_EMAIL,
-              "senderEmail" to email,
-              "senderName" to displayName,
-              "subject" to "Manuscript Synced: ${book.title}",
-              "body" to body,
-              "timestamp" to now,
-              "isRead" to false,
-              "messageType" to "EDITORIAL_REVISION",
-              "manuscriptId" to book.id,
-              "manuscriptTitle" to book.title
-            )
-          )
-        )
-      )
-    }
-
     val opsJson = ops.joinToString(",", "[", "]")
     FirestoreBooks.saveAll(opsJson) { saved, error ->
       if (!saved) {
