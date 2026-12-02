@@ -17,10 +17,11 @@ import kotlin.js.toJsString
 //   getAuth(app)                           -> window.BwriterFirebase.getAuth
 //   new GoogleAuthProvider()               -> window.BwriterFirebase.GoogleAuthProvider
 //   signInWithPopup(auth, provider)        -> window.BwriterFirebase.signInWithPopup
+//   signInAnonymously(auth)                -> window.BwriterFirebase.signInAnonymously
 //   onAuthStateChanged(auth, callback)     -> window.BwriterFirebase.onAuthStateChanged
 //   signOut(auth)                          -> window.BwriterFirebase.signOut
 //
-// index.html loads the SDK from the Firebase CDN and exposes those six
+// index.html loads the SDK from the Firebase CDN and exposes those seven
 // functions as window.BwriterFirebase before this module starts.
 //
 // Each function below is a js() snippet: the compiler places the code string
