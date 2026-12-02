@@ -99,7 +99,8 @@ fun EditorScreen(
 
   fun persistDraft() {
     LocalDrafts.store(
-      email, book.birthId, buildPayload(book, email, displayName), book.updatedAt
+      email, book.birthId, book.title, buildPayload(book, email, displayName),
+      book.updatedAt
     )
   }
 

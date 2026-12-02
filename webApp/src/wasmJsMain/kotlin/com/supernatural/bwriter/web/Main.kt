@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlin.js.js
+import kotlin.js.toJsString
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -258,6 +259,7 @@ private fun LibraryScreen(
         onEdit = { mine ->
           parseEditableBook(mine.payload)?.let { editingBook = it }
         },
+        onEditDraft = { editingBook = it },
         onNew = { editingBook = newEditableBook(displayName) },
         email = email,
         onRestored = {
@@ -574,11 +576,19 @@ private fun currentYearJs(): kotlin.js.JsString =
 
 private fun currentYearText(): String = currentYearJs().toString()
 
+private fun savedDateJs(millis: kotlin.js.JsString): kotlin.js.JsString =
+  js("{ var d = new Date(Number(millis)); function p(n) { return (n < 10 ? '0' : '') + n; } return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); }")
+
+/** A draft's saved stamp as "2026-12-02 01:49", in the device's own time. */
+private fun savedDateText(millis: Long): String =
+  savedDateJs(millis.toString().toJsString()).toString()
+
 @Composable
 private fun MyBooksList(
   myBooks: List<MyBook>?,
   onOpenMine: (MyBook) -> Unit,
   onEdit: (MyBook) -> Unit,
+  onEditDraft: (EditableBook) -> Unit,
   onNew: () -> Unit,
   email: String,
   onRestored: () -> Unit
@@ -586,6 +596,20 @@ private fun MyBooksList(
   var restoreNote by remember { mutableStateOf("") }
   var restoring by remember { mutableStateOf(false) }
   val current = myBooks
+  // Drafts that live only on this device. A draft whose book is in
+  // the cloud list is not repeated here: that book's Edit opens it,
+  // and the editor restores the newer draft over the cloud copy.
+  val drafts = remember(email) { LocalDrafts.index(email) }
+  val localDrafts = if (current == null) {
+    emptyList()
+  } else {
+    drafts.filter { draft -> current.none { it.birthId == draft.birthId } }
+  }
+  val openDraft: (LocalDraft) -> Unit = { draft ->
+    val stored = LocalDrafts.load(email, draft.birthId)
+    val parsed = stored?.let { parseEditableBook(it.first) }
+    if (parsed != null) onEditDraft(parsed)
+  }
   when {
     current == null -> {
       Box(
@@ -597,7 +621,9 @@ private fun MyBooksList(
     }
     current.isEmpty() -> {
       Column(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+          .fillMaxSize()
+          .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally
       ) {
         Spacer(modifier = Modifier.height(60.dp))
@@ -608,6 +634,25 @@ private fun MyBooksList(
         )
         TextButton(onClick = onNew) {
           Text(text = "Start a new book", color = BwriterGold, fontSize = 16.sp)
+        }
+        if (localDrafts.isNotEmpty()) {
+          Spacer(modifier = Modifier.height(28.dp))
+          Text(
+            text = "ON THIS DEVICE",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = AppleSecondary
+          )
+          Spacer(modifier = Modifier.height(10.dp))
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+          ) {
+            localDrafts.forEach { draft -> LocalDraftCard(draft, openDraft) }
+          }
+          Spacer(modifier = Modifier.height(40.dp))
         }
       }
     }
@@ -656,6 +701,18 @@ private fun MyBooksList(
               )
             }
           }
+        }
+        if (localDrafts.isNotEmpty()) {
+          item {
+            Text(
+              text = "ON THIS DEVICE",
+              fontSize = 11.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = AppleSecondary,
+              modifier = Modifier.padding(top = 4.dp)
+            )
+          }
+          items(localDrafts) { draft -> LocalDraftCard(draft, openDraft) }
         }
         items(current) { book -> MyBookCard(book, onOpenMine, onEdit) }
       }
@@ -719,6 +776,37 @@ private fun MyBookCard(
           Text(text = "Edit", color = BwriterGold, fontSize = 14.sp)
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun LocalDraftCard(draft: LocalDraft, onOpen: (LocalDraft) -> Unit) {
+  Surface(
+    onClick = { onOpen(draft) },
+    color = AppleSurface,
+    shape = RoundedCornerShape(16.dp),
+    modifier = Modifier.fillMaxWidth()
+  ) {
+    Column(modifier = Modifier.padding(20.dp)) {
+      Text(
+        text = draft.title.ifBlank { "Untitled" },
+        fontSize = 20.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = AppleInk
+      )
+      Spacer(modifier = Modifier.height(4.dp))
+      Text(
+        text = "Draft on this device · saved ${savedDateText(draft.savedAt)}",
+        fontSize = 13.sp,
+        color = AppleSecondary
+      )
+      Text(
+        text = "Not submitted yet — tap to keep writing.",
+        fontSize = 13.sp,
+        color = BwriterGold,
+        modifier = Modifier.padding(top = 2.dp)
+      )
     }
   }
 }
