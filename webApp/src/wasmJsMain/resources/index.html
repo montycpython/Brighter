@@ -25,7 +25,7 @@
     }
   </style>
   <script>
-    window.__bwriterShellBuild = '2026-12-03.1';
+    window.__bwriterShellBuild = '2026-12-03.2';
   </script>
   <script>
     // Boot capture: installed before anything else on the page. Records
@@ -796,6 +796,17 @@
           // never-alive case only.
           var deadShown = false;
           var everAlive = false;
+          // When the tab comes back to the foreground, the heartbeat
+          // stamp is stale from the hidden period — the app is alive
+          // but its timers were throttled. The watch must not read
+          // that stale stamp as a death: it waits until the tab has
+          // been visible long enough for a live app to stamp again.
+          var visibleSince = Date.now();
+          document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState === 'visible') {
+              visibleSince = Date.now();
+            }
+          });
           function showDeadApp(shown, recorded) {
             if (deadShown) return;
             deadShown = true;
@@ -820,7 +831,7 @@
                     fallback.style.display = 'none';
                     window.__bwriterMark('app-recovered');
                   }
-                } else if (everAlive) {
+                } else if (everAlive && Date.now() - visibleSince > 15000) {
                   showDeadApp(
                     'Bwriter stopped responding on this device.',
                     'The app stopped responding after reporting alive');
