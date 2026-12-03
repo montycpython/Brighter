@@ -103,6 +103,7 @@ fun EditorScreen(
   var studioMode by remember { mutableStateOf(STUDIO_WHOLE) }
   var studioCharacter by remember { mutableStateOf(0) }
   var studioSetting by remember { mutableStateOf(0) }
+  var studioRequest by remember { mutableStateOf("") }
   var notice by remember { mutableStateOf("") }
   var busy by remember { mutableStateOf(false) }
   var unlockedHex by remember { mutableStateOf("") }
@@ -341,7 +342,9 @@ fun EditorScreen(
             characterIndex = studioCharacter,
             onCharacter = { studioCharacter = it },
             settingIndex = studioSetting,
-            onSetting = { studioSetting = it }
+            onSetting = { studioSetting = it },
+            request = studioRequest,
+            onRequest = { studioRequest = it }
           )
           else -> EditorOverviewPanel(book, displayName, editFrame) { panel = it }
         }
@@ -841,7 +844,10 @@ private fun EditorCastWorldPanel(book: EditableBook, frame: Int, touch: () -> Un
  * The AI studio: pick a character, a setting, or the whole cast and
  * world, and the prompt is composed on this device from the book's
  * own fields (see AiStudio.kt) — no network, no cloud, no key. The
- * prompt sits in a read-only field the author can select and copy,
+ * author also has an open field for their own prompt — what they
+ * want written for the pick — and those words ride at the end of
+ * the composed prompt under YOUR REQUEST. The finished prompt
+ * sits in a read-only field the author can select and copy,
  * with a Copy button that uses the clipboard where the device
  * offers it. The prompt is derived, never stored, so it always
  * reflects the latest edit.
@@ -856,7 +862,9 @@ private fun EditorAiStudioPanel(
   characterIndex: Int,
   onCharacter: (Int) -> Unit,
   settingIndex: Int,
-  onSetting: (Int) -> Unit
+  onSetting: (Int) -> Unit,
+  request: String,
+  onRequest: (String) -> Unit
 ) {
   // Reading frame subscribes this panel to every edit.
   val panelFrame = frame
@@ -949,7 +957,33 @@ private fun EditorAiStudioPanel(
     }
   }
 
-  val prompt = composeStudioPrompt(book, displayName, mode, characterIndex, settingIndex)
+  Text(
+    text = "YOUR PROMPT",
+    fontSize = 12.sp,
+    fontWeight = FontWeight.SemiBold,
+    color = AppleSecondary,
+    modifier = Modifier.padding(top = 14.dp, bottom = 4.dp)
+  )
+  OutlinedTextField(
+    value = request,
+    onValueChange = onRequest,
+    placeholder = {
+      Text(
+        "Say what you want written — a scene, a chapter, a passage — " +
+          "for the character or setting picked above."
+      )
+    },
+    modifier = Modifier
+      .fillMaxWidth()
+      .height(120.dp)
+  )
+
+  val composed = composeStudioPrompt(book, displayName, mode, characterIndex, settingIndex)
+  val prompt = if (composed.isBlank() || request.isBlank()) {
+    composed
+  } else {
+    composed + "\n\nYOUR REQUEST\n" + request.trim()
+  }
   if (prompt.isBlank()) {
     Text(
       text = "Nothing to compose from yet — add characters and settings " +
