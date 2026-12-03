@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlin.js.JsString
 import kotlin.js.js
 import kotlin.js.toJsString
 import androidx.compose.ui.Alignment
@@ -59,9 +60,23 @@ private fun stampAlive() {
   js("window.__bwriterAlive = Date.now()")
 }
 
+// Layer 3 — app-side boot milestones: the same on-device record the
+// page shell keeps (see index.html) gains the app's own steps, so a
+// failing session's timeline shows how far it got: auth-ready,
+// first-frame, library-loaded. One bridge, used from here and from
+// FirebaseAuth; the shell's __bwriterMark persists the record.
+private fun markBootJs(name: JsString): Unit =
+  js("{ if (window.__bwriterMark) { window.__bwriterMark(name); } }")
+
+/** Records one app-side boot milestone in the on-device boot record. */
+fun markBoot(name: String) {
+  markBootJs(name.toJsString())
+}
+
 @Composable
 fun App() {
   LaunchedEffect(Unit) {
+    markBoot("first-frame")
     while (true) {
       stampAlive()
       delay(5000)
@@ -177,6 +192,18 @@ private fun LibraryScreen(
       wallet = result
       walletFailed = result == null
       walletLoaded = true
+    }
+  }
+  // Layer 3 — the library-loaded milestone: all four fetches have
+  // answered (mail counts as answered when it failed, so a failed
+  // mail fetch does not hold the milestone back forever).
+  var libraryMarked by remember { mutableStateOf(false) }
+  LaunchedEffect(books, myBooks, mail, mailFailed, walletLoaded) {
+    if (!libraryMarked && books != null && myBooks != null &&
+      walletLoaded && (mail != null || mailFailed)
+    ) {
+      libraryMarked = true
+      markBoot("library-loaded")
     }
   }
   if (showKey) {

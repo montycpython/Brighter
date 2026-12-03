@@ -92,7 +92,14 @@ object FirebaseAuth {
 
   /** Initializes the Firebase app and subscribes to auth state. Call once. */
   fun start() {
+    // Layer 3 — the auth-ready milestone: the first auth emission
+    // means the SDK has settled the session (signed in or out).
+    var authReadyMarked = false
     firebaseObserveAuth(auth) { json ->
+      if (!authReadyMarked) {
+        authReadyMarked = true
+        markBoot("auth-ready")
+      }
       val text = json?.toString().orEmpty()
       if (text.isBlank()) {
         AuthState.email = null

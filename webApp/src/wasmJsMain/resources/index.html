@@ -25,7 +25,7 @@
     }
   </style>
   <script>
-    window.__bwriterShellBuild = '2026-12-02.3';
+    window.__bwriterShellBuild = '2026-12-03.1';
   </script>
   <script>
     // Boot capture: installed before anything else on the page. Records
@@ -667,6 +667,8 @@
          style="display:none; text-align: left; white-space: pre-wrap; word-break: break-word; font-size: 12px; line-height: 18px; max-width: 520px; margin: 22px auto 0; padding: 14px; background: #F5F5F7; border: 1px solid #D2D2D7; border-radius: 12px; color: #1D1D1F;"></pre>
     <button id="bwriter-copy" type="button"
             style="display:none; margin: 14px auto 0; font-size: 15px; padding: 10px 22px; border: none; border-radius: 999px; background: #1D1D1F; color: #FFFFFF;">Copy report</button>
+    <button id="bwriter-restart" type="button"
+            style="display:none; margin: 14px auto 0; font-size: 15px; padding: 10px 22px; border: none; border-radius: 999px; background: #1D1D1F; color: #FFFFFF;">Restart Bwriter</button>
     <div id="bwriter-stamp"
          style="margin-top: 18px; font-size: 12px; color: #6E6E73;"></div>
   </div>
@@ -676,6 +678,7 @@
       var text = document.getElementById('bwriter-fallback-text');
       var diag = document.getElementById('bwriter-diagnostics');
       var copyBtn = document.getElementById('bwriter-copy');
+      var restartBtn = document.getElementById('bwriter-restart');
       var stamp = document.getElementById('bwriter-stamp');
       var codeWrap = document.getElementById('bwriter-codewrap');
       var codeEl = document.getElementById('bwriter-casecode');
@@ -717,6 +720,7 @@
           diag.textContent = reportText;
           diag.style.display = 'block';
           copyBtn.style.display = 'block';
+          restartBtn.style.display = 'block';
           stamp.textContent = 'Build ' + (window.__bwriterShellBuild || '');
         } catch (e) { }
       }
@@ -728,6 +732,9 @@
         // before the module runs this is a no-op.
         window.__bwriterMaybeReport();
       }
+      restartBtn.addEventListener('click', function () {
+        window.location.reload();
+      });
       copyBtn.addEventListener('click', function () {
         var t = reportText || diag.textContent || '';
         if (navigator.clipboard && navigator.clipboard.writeText && t) {
@@ -776,32 +783,55 @@
           s.src = 'webApp.js';
           document.body.appendChild(s);
           var mounted = false;
+          // Layer 3 — the post-boot watch: once the app has reported
+          // alive, a heartbeat gone stale for more than 15 seconds
+          // means the app died mid-session, and the page says so with
+          // the recorded error instead of leaving a frozen canvas.
+          // One capture per death: showing the screen also posts a
+          // Layer 2 report, so a repeat would file the same failure
+          // every few seconds. Hidden tabs are skipped — a
+          // backgrounded tab's timers are throttled, and a stale
+          // stamp there is not a dead app. The watch runs for the
+          // whole session; the 25-second check below covers the
+          // never-alive case only.
+          var deadShown = false;
+          var everAlive = false;
+          function showDeadApp(shown, recorded) {
+            if (deadShown) return;
+            deadShown = true;
+            window.__bwriterMark('app-dead');
+            window.__bwriterCapture('boot', recorded, '');
+            showMessage(shown + capturedErrors());
+          }
           new MutationObserver(function () {
             if (!mounted && document.querySelector('canvas')) {
               mounted = true;
               fallback.style.display = 'none';
               window.__bwriterMark('app-mounted');
+              setInterval(function () {
+                if (document.visibilityState === 'hidden' ||
+                    document.visibilityState === 'prerender') return;
+                var alive = window.__bwriterAlive &&
+                  Date.now() - window.__bwriterAlive <= 15000;
+                if (alive) {
+                  everAlive = true;
+                  if (deadShown) {
+                    deadShown = false;
+                    fallback.style.display = 'none';
+                    window.__bwriterMark('app-recovered');
+                  }
+                } else if (everAlive) {
+                  showDeadApp(
+                    'Bwriter stopped responding on this device.',
+                    'The app stopped responding after reporting alive');
+                }
+              }, 3000);
               setTimeout(function () {
                 if (!window.__bwriterAlive ||
                     Date.now() - window.__bwriterAlive > 15000) {
-                  window.__bwriterMark('app-dead');
-                  window.__bwriterCapture('boot',
-                    'The app mounted but never reported alive', '');
-                  showMessage(
-                    'Bwriter started but did not come up on this ' +
-                    'device.' + capturedErrors());
-                  var tries = 0;
-                  var recovery = setInterval(function () {
-                    tries += 1;
-                    if (window.__bwriterAlive &&
-                        Date.now() - window.__bwriterAlive <= 15000) {
-                      clearInterval(recovery);
-                      fallback.style.display = 'none';
-                      window.__bwriterMark('app-recovered');
-                    } else if (tries >= 40) {
-                      clearInterval(recovery);
-                    }
-                  }, 3000);
+                  showDeadApp(
+                    'Bwriter started but did not come up on this device.',
+                    'The app mounted but never reported alive');
                 }
               }, 25000);
             }
