@@ -94,6 +94,10 @@ fun EditorScreen(
       }
     )
   }
+  // The note persistDraft shows when storage refuses a write; kept in
+  // one place so a later landed save can recognise and clear it.
+  val draftSaveFailedNote =
+    "Draft could not be saved on this device — storage is unavailable. Nothing has been submitted."
   var lastDraftSave by remember { mutableStateOf(0L) }
   var revision by remember { mutableStateOf(0) }
   var panel by remember { mutableStateOf(PANEL_OVERVIEW) }
@@ -110,19 +114,30 @@ fun EditorScreen(
   var unlockPass by remember { mutableStateOf("") }
   val hasKey = KeyVault.sealed(email) != null
 
-  fun persistDraft() {
-    LocalDrafts.store(
+  fun persistDraft(): Boolean {
+    val saved = LocalDrafts.store(
       email, book.birthId, book.title, buildPayload(book, email, displayName),
       book.updatedAt
     )
+    if (!saved) {
+      draftNote = draftSaveFailedNote
+    } else if (draftNote == draftSaveFailedNote) {
+      // A refused write said so; a later landed save takes it back,
+      // so the editor never claims a failure that has since healed.
+      draftNote = ""
+    }
+    return saved
   }
 
   fun touch() {
     book.updatedAt = currentTimeMillis()
     revision++
     if (book.updatedAt - lastDraftSave >= 3000L) {
-      lastDraftSave = book.updatedAt
-      persistDraft()
+      // Advance the throttle only on a landed save, so the next edit
+      // retries after a refused write instead of waiting it out.
+      if (persistDraft()) {
+        lastDraftSave = book.updatedAt
+      }
     }
   }
 
@@ -143,9 +158,10 @@ fun EditorScreen(
       Spacer(modifier = Modifier.weight(1f))
       TextButton(
         onClick = {
-          persistDraft()
-          lastDraftSave = book.updatedAt
-          draftNote = "Draft saved on this device. Nothing has been submitted."
+          if (persistDraft()) {
+            lastDraftSave = book.updatedAt
+            draftNote = "Draft saved on this device. Nothing has been submitted."
+          }
         },
         enabled = !busy
       ) {
@@ -168,8 +184,11 @@ fun EditorScreen(
                 busy = false
                 notice = message
                 if (success) {
-                  LocalDrafts.clear(email, book.birthId)
-                  draftNote = ""
+                  draftNote = if (LocalDrafts.clear(email, book.birthId)) {
+                    ""
+                  } else {
+                    "Submitted, but the local draft could not be cleared on this device — it may still appear in My Books."
+                  }
                   revision++
                 }
               }

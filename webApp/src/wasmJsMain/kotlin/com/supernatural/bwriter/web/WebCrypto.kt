@@ -26,14 +26,18 @@ private fun cryptoOpenKey(
 private fun randomHex32(): JsString =
   js("{ return window.BwriterRandom.hex32(); }")
 
+// A shell older than the vault bridge — or one that failed to define
+// it — leaves BwriterVaultStore undefined; answer '' instead of
+// throwing, so a stale shell reports a failed write rather than
+// dying on it.
 private fun vaultStoreGet(key: JsString): JsString =
-  js("{ return window.BwriterVaultStore.get(key); }")
+  js("{ return window.BwriterVaultStore ? window.BwriterVaultStore.get(key) : ''; }")
 
-private fun vaultStoreSet(key: JsString, value: JsString): Unit =
-  js("{ window.BwriterVaultStore.set(key, value); }")
+private fun vaultStoreSet(key: JsString, value: JsString): JsString =
+  js("{ return window.BwriterVaultStore ? window.BwriterVaultStore.set(key, value) : ''; }")
 
-private fun vaultStoreRemove(key: JsString): Unit =
-  js("{ window.BwriterVaultStore.remove(key); }")
+private fun vaultStoreRemove(key: JsString): JsString =
+  js("{ return window.BwriterVaultStore ? window.BwriterVaultStore.remove(key) : ''; }")
 
 /** Thirty-two secure random bytes, as hex — the vault's randomness. */
 fun secureRandomHex(): String = randomHex32().toString()
@@ -55,12 +59,15 @@ fun openKey(passphrase: String, sealedJson: String, onDone: (String) -> Unit) {
 /** Reads one sealed-vault record from local storage, "" when absent. */
 fun vaultStored(key: String): String = vaultStoreGet(key.toJsString()).toString()
 
-/** Writes one sealed-vault record to local storage. */
-fun vaultStore(key: String, value: String) {
-  vaultStoreSet(key.toJsString(), value.toJsString())
-}
+/**
+ * Writes one sealed-vault record to local storage, and answers
+ * whether it landed. A quota or disabled-storage failure used to
+ * vanish silently here, so a draft or a sealed key could be
+ * reported saved when it was not; the answer now travels with it.
+ */
+fun vaultStore(key: String, value: String): Boolean =
+  vaultStoreSet(key.toJsString(), value.toJsString()).toString() == "1"
 
-/** Removes one sealed-vault record from local storage. */
-fun vaultRemove(key: String) {
-  vaultStoreRemove(key.toJsString())
-}
+/** Removes one sealed-vault record from local storage; answers whether it landed. */
+fun vaultRemove(key: String): Boolean =
+  vaultStoreRemove(key.toJsString()).toString() == "1"

@@ -31,11 +31,14 @@ object KeyVault {
   /**
    * Creates a fresh key for the account, seals it under the passphrase,
    * stores it, and registers the binding. Delivers the address, or ""
-   * when anything failed — including the arithmetic self-test.
+   * when anything failed — including the arithmetic self-test. The
+   * second answer says whether the sealed record failed to land in
+   * storage, so the screen can name that failure instead of blaming
+   * the passphrase.
    */
-  fun create(email: String, passphrase: String, onDone: (String) -> Unit) {
+  fun create(email: String, passphrase: String, onDone: (String, Boolean) -> Unit) {
     if (passphrase.length < 8 || !Secp256k1SelfTest.run()) {
-      onDone("")
+      onDone("", false)
       return
     }
     val scalar = Secp256k1.generatePrivateKey {
@@ -44,13 +47,16 @@ object KeyVault {
     val address = Secp256k1.addressFromPrivateKey(scalar)
     sealKey(passphrase, scalar.toHex(), address) { json ->
       if (json.isBlank()) {
-        onDone("")
+        onDone("", false)
+      } else if (!vaultStore(storeKey(email), json)) {
+        // The sealed record never landed: report failure and register
+        // nothing, so no address stands registered without its key.
+        onDone("", true)
       } else {
-        vaultStore(storeKey(email), json)
         FirestoreBooks.registerAuthorKey(
           email, address, Secp256k1.publicKeyHex(scalar)
         )
-        onDone(address)
+        onDone(address, false)
       }
     }
   }
@@ -60,16 +66,19 @@ object KeyVault {
    * proves the scalar derives the backup's address — or, when the backup
    * carries none, proves it by a sign-and-verify probe, as Android does —
    * then stores the record under this account. Delivers the address.
+   * The second answer says whether the sealed record failed to land
+   * in storage, so the screen can name that failure instead of
+   * blaming the backup or the passphrase.
    */
-  fun import(email: String, backupJson: String, passphrase: String, onDone: (String) -> Unit) {
+  fun import(email: String, backupJson: String, passphrase: String, onDone: (String, Boolean) -> Unit) {
     if (!Secp256k1SelfTest.run()) {
-      onDone("")
+      onDone("", false)
       return
     }
     openKey(passphrase, backupJson) { scalarHex ->
       val scalar = scalarHex.hexToBytes()
       if (scalar == null || scalar.size != 32) {
-        onDone("")
+        onDone("", false)
         return@openKey
       }
       val address = Secp256k1.addressFromPrivateKey(scalar)
@@ -84,13 +93,16 @@ object KeyVault {
           Secp256k1.verify(Secp256k1.publicKeyHex(scalar), "bwriter-key-restore-check", probe)
       }
       if (!proven) {
-        onDone("")
+        onDone("", false)
+      } else if (!vaultStore(storeKey(email), backupJson)) {
+        // The record never landed: report failure and register
+        // nothing. The backup stays with the author, so a retry is safe.
+        onDone("", true)
       } else {
-        vaultStore(storeKey(email), backupJson)
         FirestoreBooks.registerAuthorKey(
           email, address, Secp256k1.publicKeyHex(scalar)
         )
-        onDone(address)
+        onDone(address, false)
       }
     }
   }
@@ -113,9 +125,13 @@ object KeyVault {
       secureRandomHex().hexToBytes() ?: ByteArray(0)
     }
 
-  /** Forgets the stored key on this device. The account keeps its books;
-   *  the key itself survives only in the author's backup. */
-  fun forget(email: String) {
-    vaultRemove(storeKey(email))
+  /**
+   * Forgets the stored key on this device. The account keeps its books;
+   * the key itself survives only in the author's backup. Answers
+   * whether the removal landed, so a failed forget is reported
+   * instead of claiming a key gone that is still on the device.
+   */
+  fun forget(email: String): Boolean {
+    return vaultRemove(storeKey(email))
   }
 }

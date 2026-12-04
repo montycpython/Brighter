@@ -139,10 +139,14 @@ fun KeyScreen(email: String, onBack: () -> Unit) {
                 } else {
                   busy = true
                   notice = ""
-                  KeyVault.create(email, createPass) { created ->
+                  KeyVault.create(email, createPass) { created, storageFailed ->
                     busy = false
                     if (created.isBlank()) {
-                      notice = "The key could not be created."
+                      notice = if (storageFailed) {
+                        "The key could not be stored on this device — storage is unavailable."
+                      } else {
+                        "The key could not be created."
+                      }
                     } else {
                       hasKey = true
                       address = created
@@ -221,10 +225,14 @@ fun KeyScreen(email: String, onBack: () -> Unit) {
               onClick = {
                 busy = true
                 notice = ""
-                KeyVault.import(email, importJson.trim(), importPass) { imported ->
+                KeyVault.import(email, importJson.trim(), importPass) { imported, storageFailed ->
                   busy = false
                   if (imported.isBlank()) {
-                    notice = "That backup did not open or did not prove itself."
+                    notice = if (storageFailed) {
+                      "That backup could not be stored on this device — storage is unavailable."
+                    } else {
+                      "That backup did not open or did not prove itself."
+                    }
                   } else {
                     hasKey = true
                     address = imported
@@ -297,10 +305,13 @@ fun KeyScreen(email: String, onBack: () -> Unit) {
               }
               TextButton(
                 onClick = {
-                  KeyVault.forget(email)
-                  hasKey = false
-                  address = ""
-                  notice = "The key was removed from this device."
+                  if (KeyVault.forget(email)) {
+                    hasKey = false
+                    address = ""
+                    notice = "The key was removed from this device."
+                  } else {
+                    notice = "The key could not be removed from this device — storage is unavailable."
+                  }
                 }
               ) {
                 Text("Remove from this device", color = AppleSecondary)

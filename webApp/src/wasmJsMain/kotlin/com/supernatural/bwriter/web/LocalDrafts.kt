@@ -39,22 +39,33 @@ object LocalDrafts {
     return payload to savedAt
   }
 
-  /** Persists the working copy on this device and indexes it. */
-  fun store(email: String, birthId: String, title: String, payload: String, savedAt: Long) {
-    if (birthId.isBlank()) return
-    vaultStore(key(email, birthId), payload)
-    vaultStore(key(email, birthId) + ".at", savedAt.toString())
+  /**
+   * Persists the working copy on this device and indexes it.
+   * Answers whether the draft actually landed: a failed write is
+   * reported, never swallowed, so the editor can say so instead of
+   * claiming a save that never happened.
+   */
+  fun store(email: String, birthId: String, title: String, payload: String, savedAt: Long): Boolean {
+    if (birthId.isBlank()) return false
+    if (!vaultStore(key(email, birthId), payload)) return false
+    if (!vaultStore(key(email, birthId) + ".at", savedAt.toString())) return false
     val entries = readIndex(email).filter { it.birthId != birthId } +
       LocalDraft(birthId, title, savedAt)
-    writeIndex(email, entries)
+    return writeIndex(email, entries)
   }
 
-  /** Drops the draft once its content has been submitted. */
-  fun clear(email: String, birthId: String) {
-    if (birthId.isBlank()) return
-    vaultRemove(key(email, birthId))
-    vaultRemove(key(email, birthId) + ".at")
-    writeIndex(email, readIndex(email).filter { it.birthId != birthId })
+  /**
+   * Drops the draft once its content has been submitted. Answers
+   * whether the removal landed, so a failed clear is reported
+   * instead of leaving a submitted book listed as a draft.
+   * Every removal is attempted even when an earlier one failed.
+   */
+  fun clear(email: String, birthId: String): Boolean {
+    if (birthId.isBlank()) return false
+    val payloadGone = vaultRemove(key(email, birthId))
+    val stampGone = vaultRemove(key(email, birthId) + ".at")
+    val indexGone = writeIndex(email, readIndex(email).filter { it.birthId != birthId })
+    return payloadGone && stampGone && indexGone
   }
 
   /**
@@ -95,10 +106,9 @@ object LocalDrafts {
     return entries
   }
 
-  private fun writeIndex(email: String, entries: List<LocalDraft>) {
+  private fun writeIndex(email: String, entries: List<LocalDraft>): Boolean {
     if (entries.isEmpty()) {
-      vaultRemove(indexKey(email))
-      return
+      return vaultRemove(indexKey(email))
     }
     val sb = StringBuilder()
     sb.append('[')
@@ -113,6 +123,6 @@ object LocalDrafts {
       sb.append('}')
     }
     sb.append(']')
-    vaultStore(indexKey(email), sb.toString())
+    return vaultStore(indexKey(email), sb.toString())
   }
 }
