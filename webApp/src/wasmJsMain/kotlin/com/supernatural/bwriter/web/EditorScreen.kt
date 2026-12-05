@@ -56,7 +56,9 @@ private const val SUBMISSION_WORD_FLOOR = 5000
  * The book editor, arranged as a dashboard: an overview of the open
  * book, then focused panels for the book details, the front matter,
  * the chapters, and cast & world — the same separation the Android
- * app keeps. Editing is local first: every change persists to a
+ * app keeps. Within a panel, cards and field groups collapse to a
+ * header row and expand on tap, so no panel is one long stack.
+ * Editing is local first: every change persists to a
  * draft on this device (see LocalDrafts) and nothing reaches the
  * cloud while the author works. The Submit button is the one cloud
  * action — it signs the book with the account's author key and runs
@@ -625,15 +627,21 @@ private fun EditorFrontMatterPanel(book: EditableBook, frame: Int, touch: () -> 
   // Reading frame subscribes this panel to every edit.
   val panelFrame = frame
   EditorPanelTitle("Front matter")
-  EditorField("Publisher", book.publisher) { book.publisher = it; touch() }
-  EditorField("Edition", book.edition) { book.edition = it; touch() }
-  EditorField("Year", book.year) { book.year = it; touch() }
-  EditorField("ISBN", book.isbn) { book.isbn = it; touch() }
-  EditorField("Dedication", book.dedication, tall = true) { book.dedication = it; touch() }
-  EditorField("Epigraph", book.epigraphText, tall = true) { book.epigraphText = it; touch() }
-  EditorField("Epigraph author", book.epigraphAuthor) { book.epigraphAuthor = it; touch() }
-  EditorField("Copyright page text", book.copyrightText, tall = true) {
-    book.copyrightText = it; touch()
+  EditorCollapsibleGroup("Publication", initiallyExpanded = true) {
+    EditorField("Publisher", book.publisher) { book.publisher = it; touch() }
+    EditorField("Edition", book.edition) { book.edition = it; touch() }
+    EditorField("Year", book.year) { book.year = it; touch() }
+    EditorField("ISBN", book.isbn) { book.isbn = it; touch() }
+  }
+  EditorCollapsibleGroup("Opening pages", initiallyExpanded = false) {
+    EditorField("Dedication", book.dedication, tall = true) { book.dedication = it; touch() }
+    EditorField("Epigraph", book.epigraphText, tall = true) { book.epigraphText = it; touch() }
+    EditorField("Epigraph author", book.epigraphAuthor) { book.epigraphAuthor = it; touch() }
+  }
+  EditorCollapsibleGroup("Copyright page", initiallyExpanded = false) {
+    EditorField("Copyright page text", book.copyrightText, tall = true) {
+      book.copyrightText = it; touch()
+    }
   }
 }
 
@@ -698,23 +706,26 @@ private fun EditorChaptersPanel(
         val next = EditableSection(
           id = currentTimeMillis() + book.sections.size,
           title = "Chapter",
-          orderIndex = book.sections.size,
+          orderIndex = book.sections.size + 1,
           assignedAuthor = displayName
         )
         book.sections = book.sections + next
+        book.sections.forEachIndexed { i, s -> s.orderIndex = i + 1 }
         onSelectSection(book.sections.lastIndex)
         touch()
       }
     ) {
       Text("Add chapter", color = BwriterGold)
     }
-    if (book.sections.size > 1 && selectedSection in book.sections.indices) {
+    if (selectedSection in book.sections.indices) {
       TextButton(
         onClick = {
           val removed = selectedSection
           book.sections = book.sections.filterIndexed { i, _ -> i != removed }
-          book.sections.forEachIndexed { i, s -> s.orderIndex = i }
-          onSelectSection(minOf(removed, book.sections.lastIndex))
+          book.sections.forEachIndexed { i, s -> s.orderIndex = i + 1 }
+          onSelectSection(
+            if (book.sections.isEmpty()) 0 else minOf(removed, book.sections.lastIndex)
+          )
           touch()
         }
       ) {
@@ -726,7 +737,7 @@ private fun EditorChaptersPanel(
             val list = book.sections.toMutableList()
             val item = list.removeAt(selectedSection)
             list.add(selectedSection - 1, item)
-            list.forEachIndexed { i, s -> s.orderIndex = i }
+            list.forEachIndexed { i, s -> s.orderIndex = i + 1 }
             book.sections = list
             onSelectSection(selectedSection - 1)
             touch()
@@ -741,7 +752,7 @@ private fun EditorChaptersPanel(
             val list = book.sections.toMutableList()
             val item = list.removeAt(selectedSection)
             list.add(selectedSection + 1, item)
-            list.forEachIndexed { i, s -> s.orderIndex = i }
+            list.forEachIndexed { i, s -> s.orderIndex = i + 1 }
             book.sections = list
             onSelectSection(selectedSection + 1)
             touch()
@@ -779,9 +790,167 @@ private fun EditorChaptersPanel(
 }
 
 @Composable
+private fun EditorCollapseHeader(title: String, expanded: Boolean, onToggle: () -> Unit) {
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .clickable { onToggle() }
+      .padding(horizontal = 16.dp, vertical = 14.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Text(
+      text = title,
+      fontSize = 15.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = AppleInk,
+      modifier = Modifier.weight(1f)
+    )
+    Text(
+      text = if (expanded) "⌄" else "›",
+      fontSize = 20.sp,
+      color = BwriterGold
+    )
+  }
+}
+
+@Composable
+private fun EditorCollapsibleGroup(
+  title: String,
+  initiallyExpanded: Boolean,
+  content: @Composable () -> Unit
+) {
+  var expanded by remember { mutableStateOf(initiallyExpanded) }
+  Surface(
+    color = AppleSurface,
+    shape = RoundedCornerShape(12.dp),
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(vertical = 4.dp)
+  ) {
+    Column {
+      EditorCollapseHeader(title, expanded) { expanded = !expanded }
+      if (expanded) {
+        Column(
+          modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+        ) {
+          content()
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun EditorCharacterCard(
+  character: EditableCharacter,
+  startExpanded: Boolean,
+  touch: () -> Unit,
+  onRemove: () -> Unit
+) {
+  var expanded by remember { mutableStateOf(startExpanded) }
+  Surface(
+    color = AppleSurface,
+    shape = RoundedCornerShape(12.dp),
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(vertical = 4.dp)
+  ) {
+    Column {
+      EditorCollapseHeader(
+        title = character.name.ifBlank { "Unnamed character" },
+        expanded = expanded
+      ) { expanded = !expanded }
+      if (expanded) {
+        Column(
+          modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+        ) {
+          EditorField("Name", character.name) { character.name = it; touch() }
+          EditorField("Role", character.role) { character.role = it; touch() }
+          EditorField("Physical description", character.physicalDescription, tall = true) {
+            character.physicalDescription = it; touch()
+          }
+          EditorField("Psychology", character.psychologicalDescription, tall = true) {
+            character.psychologicalDescription = it; touch()
+          }
+          EditorField("Backstory", character.backstory, tall = true) {
+            character.backstory = it; touch()
+          }
+          EditorField("Voice and mannerisms", character.voiceAndMannerisms, tall = true) {
+            character.voiceAndMannerisms = it; touch()
+          }
+          EditorField("Archetype", character.intertextualArchetype) {
+            character.intertextualArchetype = it; touch()
+          }
+          EditorField("Other details", character.otherDetails, tall = true) {
+            character.otherDetails = it; touch()
+          }
+          TextButton(onClick = onRemove) {
+            Text("Remove character", color = AppleSecondary)
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun EditorSettingCard(
+  setting: EditableSetting,
+  startExpanded: Boolean,
+  touch: () -> Unit,
+  onRemove: () -> Unit
+) {
+  var expanded by remember { mutableStateOf(startExpanded) }
+  Surface(
+    color = AppleSurface,
+    shape = RoundedCornerShape(12.dp),
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(vertical = 4.dp)
+  ) {
+    Column {
+      EditorCollapseHeader(
+        title = setting.locationName.ifBlank { "Unnamed setting" },
+        expanded = expanded
+      ) { expanded = !expanded }
+      if (expanded) {
+        Column(
+          modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+        ) {
+          EditorField("Location", setting.locationName) { setting.locationName = it; touch() }
+          EditorField("Time period or era", setting.timePeriodOrEra) {
+            setting.timePeriodOrEra = it; touch()
+          }
+          EditorField("Atmosphere and sensory", setting.atmosphereAndSensory, tall = true) {
+            setting.atmosphereAndSensory = it; touch()
+          }
+          EditorField("Architecture and space", setting.architecturalOrSpatialDetails, tall = true) {
+            setting.architecturalOrSpatialDetails = it; touch()
+          }
+          EditorField("Historical and cultural context", setting.historicalOrCulturalContext, tall = true) {
+            setting.historicalOrCulturalContext = it; touch()
+          }
+          EditorField("Intertextual touchstones", setting.targetIntertextualTouchstones, tall = true) {
+            setting.targetIntertextualTouchstones = it; touch()
+          }
+          EditorField("Other notes", setting.otherNotes, tall = true) {
+            setting.otherNotes = it; touch()
+          }
+          TextButton(onClick = onRemove) {
+            Text("Remove setting", color = AppleSecondary)
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
 private fun EditorCastWorldPanel(book: EditableBook, frame: Int, touch: () -> Unit) {
   // Reading frame subscribes this panel to every edit.
   val panelFrame = frame
+  var freshCharacterId by remember { mutableStateOf(-1L) }
+  var freshSettingId by remember { mutableStateOf(-1L) }
   EditorPanelTitle("Cast & World")
   Text(
     text = "CAST",
@@ -791,50 +960,21 @@ private fun EditorCastWorldPanel(book: EditableBook, frame: Int, touch: () -> Un
     modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
   )
   book.characters.forEachIndexed { index, character ->
-    Surface(
-      color = AppleSurface,
-      shape = RoundedCornerShape(12.dp),
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(vertical = 4.dp)
-    ) {
-      Column(modifier = Modifier.padding(16.dp)) {
-        EditorField("Name", character.name) { character.name = it; touch() }
-        EditorField("Role", character.role) { character.role = it; touch() }
-        EditorField("Physical description", character.physicalDescription, tall = true) {
-          character.physicalDescription = it; touch()
-        }
-        EditorField("Psychology", character.psychologicalDescription, tall = true) {
-          character.psychologicalDescription = it; touch()
-        }
-        EditorField("Backstory", character.backstory, tall = true) {
-          character.backstory = it; touch()
-        }
-        EditorField("Voice and mannerisms", character.voiceAndMannerisms, tall = true) {
-          character.voiceAndMannerisms = it; touch()
-        }
-        EditorField("Archetype", character.intertextualArchetype) {
-          character.intertextualArchetype = it; touch()
-        }
-        EditorField("Other details", character.otherDetails, tall = true) {
-          character.otherDetails = it; touch()
-        }
-        TextButton(
-          onClick = {
-            book.characters = book.characters.filterIndexed { i, _ -> i != index }
-            touch()
-          }
-        ) {
-          Text("Remove character", color = AppleSecondary)
-        }
+    EditorCharacterCard(
+      character = character,
+      startExpanded = character.id == freshCharacterId,
+      touch = touch,
+      onRemove = {
+        book.characters = book.characters.filterIndexed { i, _ -> i != index }
+        touch()
       }
-    }
+    )
   }
   TextButton(
     onClick = {
-      book.characters = book.characters + EditableCharacter(
-        id = currentTimeMillis() + book.characters.size
-      )
+      val fresh = EditableCharacter(id = currentTimeMillis() + book.characters.size)
+      book.characters = book.characters + fresh
+      freshCharacterId = fresh.id
       touch()
     }
   ) {
@@ -849,49 +989,21 @@ private fun EditorCastWorldPanel(book: EditableBook, frame: Int, touch: () -> Un
     modifier = Modifier.padding(top = 22.dp, bottom = 4.dp)
   )
   book.settings.forEachIndexed { index, setting ->
-    Surface(
-      color = AppleSurface,
-      shape = RoundedCornerShape(12.dp),
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(vertical = 4.dp)
-    ) {
-      Column(modifier = Modifier.padding(16.dp)) {
-        EditorField("Location", setting.locationName) { setting.locationName = it; touch() }
-        EditorField("Time period or era", setting.timePeriodOrEra) {
-          setting.timePeriodOrEra = it; touch()
-        }
-        EditorField("Atmosphere and sensory", setting.atmosphereAndSensory, tall = true) {
-          setting.atmosphereAndSensory = it; touch()
-        }
-        EditorField("Architecture and space", setting.architecturalOrSpatialDetails, tall = true) {
-          setting.architecturalOrSpatialDetails = it; touch()
-        }
-        EditorField("Historical and cultural context", setting.historicalOrCulturalContext, tall = true) {
-          setting.historicalOrCulturalContext = it; touch()
-        }
-        EditorField("Intertextual touchstones", setting.targetIntertextualTouchstones, tall = true) {
-          setting.targetIntertextualTouchstones = it; touch()
-        }
-        EditorField("Other notes", setting.otherNotes, tall = true) {
-          setting.otherNotes = it; touch()
-        }
-        TextButton(
-          onClick = {
-            book.settings = book.settings.filterIndexed { i, _ -> i != index }
-            touch()
-          }
-        ) {
-          Text("Remove setting", color = AppleSecondary)
-        }
+    EditorSettingCard(
+      setting = setting,
+      startExpanded = setting.id == freshSettingId,
+      touch = touch,
+      onRemove = {
+        book.settings = book.settings.filterIndexed { i, _ -> i != index }
+        touch()
       }
-    }
+    )
   }
   TextButton(
     onClick = {
-      book.settings = book.settings + EditableSetting(
-        id = currentTimeMillis() + book.settings.size
-      )
+      val fresh = EditableSetting(id = currentTimeMillis() + book.settings.size)
+      book.settings = book.settings + fresh
+      freshSettingId = fresh.id
       touch()
     }
   ) {
