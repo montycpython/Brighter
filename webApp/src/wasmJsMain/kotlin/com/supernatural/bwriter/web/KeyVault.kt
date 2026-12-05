@@ -18,9 +18,17 @@ object KeyVault {
   private fun storeKey(email: String): String =
     "bwriter.vault." + email.lowercase().trim()
 
-  /** The sealed record stored for this account, or null when none. */
+  /** The sealed record stored for this account, or null when none — or when the read itself failed; see sealedUnreadable. */
   fun sealed(email: String): String? =
-    vaultStored(storeKey(email)).ifBlank { null }
+    vaultStored(storeKey(email))?.ifBlank { null }
+
+  /**
+   * Whether the sealed record could not be read at all — storage
+   * refused the read — so the screen must not treat it as "no key":
+   * a key may still be on this device.
+   */
+  fun sealedUnreadable(email: String): Boolean =
+    vaultStored(storeKey(email)) == null
 
   /** The address carried in the sealed record, readable while locked. */
   fun storedAddress(email: String): String {

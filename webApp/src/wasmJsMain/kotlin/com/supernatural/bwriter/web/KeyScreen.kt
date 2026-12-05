@@ -42,6 +42,7 @@ import com.supernatural.bwriter.crypto.toHex
 @Composable
 fun KeyScreen(email: String, onBack: () -> Unit) {
   var hasKey by remember(email) { mutableStateOf(KeyVault.sealed(email) != null) }
+  val keyUnreadable = remember(email) { KeyVault.sealedUnreadable(email) }
   var address by remember(email) { mutableStateOf(KeyVault.storedAddress(email)) }
   var unlockedHex by remember { mutableStateOf("") }
   var busy by remember { mutableStateOf(false) }
@@ -99,7 +100,14 @@ fun KeyScreen(email: String, onBack: () -> Unit) {
         )
       }
 
-      if (!hasKey) {
+      if (keyUnreadable) {
+        Text(
+          text = "Your key could not be read on this device — storage is unavailable. It may still be stored here.",
+          fontSize = 14.sp,
+          color = AppleSecondary,
+          modifier = Modifier.padding(top = 6.dp)
+        )
+      } else if (!hasKey) {
         Surface(
           color = AppleSurface,
           shape = RoundedCornerShape(16.dp),
@@ -288,7 +296,11 @@ fun KeyScreen(email: String, onBack: () -> Unit) {
                   KeyVault.unlock(email, unlockPass) { scalar ->
                     busy = false
                     if (scalar == null) {
-                      notice = "That passphrase did not open the key."
+                      notice = if (KeyVault.sealedUnreadable(email)) {
+                        "Your key could not be read on this device — storage is unavailable."
+                      } else {
+                        "That passphrase did not open the key."
+                      }
                     } else {
                       unlockedHex = scalar.toHex()
                       notice = "Key unlocked for this session."
@@ -400,7 +412,11 @@ fun KeyScreen(email: String, onBack: () -> Unit) {
               onClick = {
                 val sealedRecord = KeyVault.sealed(email)
                 if (sealedRecord == null) {
-                  notice = "No sealed key is stored on this device."
+                  notice = if (KeyVault.sealedUnreadable(email)) {
+                    "The sealed key could not be read on this device — storage is unavailable."
+                  } else {
+                    "No sealed key is stored on this device."
+                  }
                 } else {
                   busy = true
                   uploadDriveKeyBackup(sealedRecord) { error ->

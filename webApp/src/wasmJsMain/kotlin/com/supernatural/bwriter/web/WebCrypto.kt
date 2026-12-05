@@ -56,8 +56,18 @@ fun openKey(passphrase: String, sealedJson: String, onDone: (String) -> Unit) {
   }
 }
 
-/** Reads one sealed-vault record from local storage, "" when absent. */
-fun vaultStored(key: String): String = vaultStoreGet(key.toJsString()).toString()
+// A read the shell could not perform answers with a sentinel the
+// store can never hold: every value the app writes is JSON text or
+// digits, and orgJsonQuote escapes every control character, so no
+// stored value can begin with a literal NUL. The shell returns the
+// same sentinel in index.html; the two spellings must stay identical.
+private const val READ_FAILED = "\u0000BWRITER-READ-FAILED"
+
+/** Reads one sealed-vault record from local storage: the value, "" when absent, null when the read itself failed. A shell with no vault bridge at all answers "" (absent); the shell's own stale-shell check names that case. */
+fun vaultStored(key: String): String? {
+  val raw = vaultStoreGet(key.toJsString()).toString()
+  return if (raw == READ_FAILED) null else raw
+}
 
 /**
  * Writes one sealed-vault record to local storage, and answers

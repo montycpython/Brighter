@@ -627,15 +627,27 @@ private fun MyBooksList(
   // the cloud list is not repeated here: that book's Edit opens it,
   // and the editor restores the newer draft over the cloud copy.
   val drafts = remember(email) { LocalDrafts.index(email) }
+  val draftsUnreadable = remember(email) { LocalDrafts.indexReadFailed(email) }
   val localDrafts = if (current == null) {
     emptyList()
   } else {
     drafts.filter { draft -> current.none { it.birthId == draft.birthId } }
   }
+  var openDraftNote by remember { mutableStateOf("") }
   val openDraft: (LocalDraft) -> Unit = { draft ->
     val stored = LocalDrafts.load(email, draft.birthId)
     val parsed = stored?.let { parseEditableBook(it.first) }
-    if (parsed != null) onEditDraft(parsed)
+    if (parsed != null) {
+      onEditDraft(parsed)
+    } else if (stored == null) {
+      // The draft was listed as openable and then would not read:
+      // say so instead of doing nothing on the tap.
+      openDraftNote = "That draft could not be read on this device — storage is unavailable."
+    } else {
+      // It read but would not open: the stored copy itself is at
+      // fault, not storage — say that, not the storage wording.
+      openDraftNote = "That draft could not be opened on this device."
+    }
   }
   when {
     current == null -> {
@@ -662,6 +674,14 @@ private fun MyBooksList(
         TextButton(onClick = onNew) {
           Text(text = "Start a new book", color = BwriterGold, fontSize = 16.sp)
         }
+        if (draftsUnreadable) {
+          Spacer(modifier = Modifier.height(28.dp))
+          Text(
+            text = "Drafts on this device could not be read — storage is unavailable.",
+            fontSize = 14.sp,
+            color = AppleSecondary
+          )
+        }
         if (localDrafts.isNotEmpty()) {
           Spacer(modifier = Modifier.height(28.dp))
           Text(
@@ -680,6 +700,14 @@ private fun MyBooksList(
             localDrafts.forEach { draft -> LocalDraftCard(draft, openDraft) }
           }
           Spacer(modifier = Modifier.height(40.dp))
+        }
+        if (openDraftNote.isNotBlank()) {
+          Text(
+            text = openDraftNote,
+            fontSize = 14.sp,
+            color = AppleSecondary,
+            modifier = Modifier.padding(horizontal = 28.dp)
+          )
         }
       }
     }
@@ -729,6 +757,16 @@ private fun MyBooksList(
             }
           }
         }
+        if (draftsUnreadable) {
+          item {
+            Text(
+              text = "Drafts on this device could not be read — storage is unavailable.",
+              fontSize = 13.sp,
+              color = AppleSecondary,
+              modifier = Modifier.padding(top = 4.dp)
+            )
+          }
+        }
         if (localDrafts.isNotEmpty()) {
           item {
             Text(
@@ -740,6 +778,16 @@ private fun MyBooksList(
             )
           }
           items(localDrafts) { draft -> LocalDraftCard(draft, openDraft) }
+        }
+        if (openDraftNote.isNotBlank()) {
+          item {
+            Text(
+              text = openDraftNote,
+              fontSize = 13.sp,
+              color = AppleSecondary,
+              modifier = Modifier.padding(top = 4.dp)
+            )
+          }
         }
         items(current) { book -> MyBookCard(book, onOpenMine, onEdit) }
       }

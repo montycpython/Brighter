@@ -72,7 +72,7 @@ fun EditorScreen(
   onBack: () -> Unit,
   onOpenKey: () -> Unit
 ) {
-  val startState = remember {
+  val (startBook, startRestored, startDraftUnreadable) = remember {
     if (initial.birthId.isBlank()) {
       initial.birthId = randomUuidString()
     }
@@ -82,15 +82,27 @@ fun EditorScreen(
     } else {
       null
     }
-    (restored ?: initial) to (restored != null)
+    Triple(
+      restored ?: initial,
+      restored != null,
+      // A draft the device could not read is not "no draft": say so
+      // instead of opening the older cloud copy in silence.
+      draft == null && LocalDrafts.loadUnreadable(email, initial.birthId)
+    )
   }
-  var book by remember { mutableStateOf(startState.first) }
+  var book by remember { mutableStateOf(startBook) }
   var draftNote by remember {
     mutableStateOf(
-      if (startState.second) {
-        "Draft restored from this device — it has not been submitted since it was saved."
-      } else {
-        ""
+      when {
+        startRestored -> {
+          "Draft restored from this device — it has not been submitted since it was saved."
+        }
+        startDraftUnreadable -> {
+          "Your saved draft could not be read on this device — storage is unavailable. Nothing has been submitted."
+        }
+        else -> {
+          ""
+        }
       }
     )
   }
@@ -113,6 +125,7 @@ fun EditorScreen(
   var unlockedHex by remember { mutableStateOf("") }
   var unlockPass by remember { mutableStateOf("") }
   val hasKey = KeyVault.sealed(email) != null
+  val keyUnreadable = KeyVault.sealedUnreadable(email)
 
   fun persistDraft(): Boolean {
     val saved = LocalDrafts.store(
@@ -258,7 +271,34 @@ fun EditorScreen(
           )
         }
 
-        if (!hasKey) {
+        if (keyUnreadable) {
+          Surface(
+            color = AppleSurface,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(top = 14.dp)
+          ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+              Text(
+                text = "Your author key could not be read on this device — " +
+                  "storage is unavailable. It may still be stored here.",
+                fontSize = 14.sp,
+                color = AppleInk
+              )
+              Button(
+                onClick = onOpenKey,
+                colors = ButtonDefaults.buttonColors(
+                  containerColor = AppleInk,
+                  contentColor = Color.White
+                ),
+                modifier = Modifier.padding(top = 12.dp)
+              ) {
+                Text("Open the key vault")
+              }
+            }
+          }
+        } else if (!hasKey) {
           Surface(
             color = AppleSurface,
             shape = RoundedCornerShape(16.dp),

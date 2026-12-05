@@ -25,7 +25,7 @@
     }
   </style>
   <script>
-    window.__bwriterShellBuild = '2026-12-04.1';
+    window.__bwriterShellBuild = '2026-12-05.1';
   </script>
   <script>
     // Boot capture: installed before anything else on the page. Records
@@ -229,7 +229,12 @@
       }
     };
     window.BwriterVaultStore = {
-      get: (k) => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
+      // A read storage refuses answers with a sentinel no stored
+      // value can hold: every value the app writes is JSON text or
+      // digits, and JSON escapes every control character, so no
+      // stored value begins with a NUL. '' stays "absent"; the
+      // sentinel means "unreadable" — see vaultStored in WebCrypto.kt.
+      get: (k) => { try { return localStorage.getItem(k) || ''; } catch (e) { return '\u0000BWRITER-READ-FAILED'; } },
       set: (k, v) => { try { localStorage.setItem(k, v); return '1'; } catch (e) { return ''; } },
       remove: (k) => { try { localStorage.removeItem(k); return '1'; } catch (e) { return ''; } }
     };
