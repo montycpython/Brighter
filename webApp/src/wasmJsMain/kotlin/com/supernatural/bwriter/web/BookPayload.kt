@@ -97,7 +97,7 @@ data class EditableSetting(
   var otherNotes: String = ""
 )
 
-/** Editorial comments are carried through a save untouched. */
+/** Editorial comments attached to a section. */
 data class EditableComment(
   var id: Long = 0,
   var sectionId: Long = 0,

@@ -48,6 +48,7 @@ private const val PANEL_FRONT_MATTER = 2
 private const val PANEL_CHAPTERS = 3
 private const val PANEL_CAST_WORLD = 4
 private const val PANEL_AI_STUDIO = 5
+private const val PANEL_COMMENTS = 6
 
 /** A book must run to more than this many words before it can be submitted. */
 private const val SUBMISSION_WORD_FLOOR = 5000
@@ -240,6 +241,9 @@ fun EditorScreen(
           EditorSegmentButton("Cast & World", panel == PANEL_CAST_WORLD) {
             panel = PANEL_CAST_WORLD
           }
+          EditorSegmentButton("Comments", panel == PANEL_COMMENTS) {
+            panel = PANEL_COMMENTS
+          }
           EditorSegmentButton("AI Studio", panel == PANEL_AI_STUDIO) {
             panel = PANEL_AI_STUDIO
           }
@@ -394,6 +398,14 @@ fun EditorScreen(
             touch = { touch() }
           )
           PANEL_CAST_WORLD -> EditorCastWorldPanel(book, editFrame) { touch() }
+          PANEL_COMMENTS -> EditorCommentsPanel(
+            book = book,
+            displayName = displayName,
+            frame = editFrame,
+            selectedSection = selectedSection,
+            onSelectSection = { selectedSection = it },
+            touch = { touch() }
+          )
           PANEL_AI_STUDIO -> EditorAiStudioPanel(
             book = book,
             displayName = displayName,
@@ -489,6 +501,10 @@ private fun EditorOverviewPanel(
       EditorStatRow("Chapters", "${book.sections.size}")
       EditorStatRow("Characters", "${book.characters.size}")
       EditorStatRow("Settings", "${book.settings.size}")
+      EditorStatRow(
+        "Open comments",
+        "${book.comments.count { comment: EditableComment -> !comment.isResolved }}"
+      )
       EditorStatRow("Type", book.workType)
       EditorStatRow(
         "Visibility",
@@ -517,6 +533,10 @@ private fun EditorOverviewPanel(
     title = "Cast & World",
     detail = "${book.characters.size} characters · ${book.settings.size} settings"
   ) { onOpenPanel(PANEL_CAST_WORLD) }
+  EditorEntryCard(
+    title = "Comments",
+    detail = "${book.comments.count { comment: EditableComment -> !comment.isResolved }} open · ${book.comments.size} total"
+  ) { onOpenPanel(PANEL_COMMENTS) }
   EditorEntryCard(
     title = "AI Studio",
     detail = "Prompts from your cast and world, to take to any model"
@@ -786,6 +806,170 @@ private fun EditorChaptersPanel(
         .fillMaxWidth()
         .height(300.dp)
     )
+  }
+}
+
+@Composable
+private fun EditorCommentsPanel(
+  book: EditableBook,
+  displayName: String,
+  frame: Int,
+  selectedSection: Int,
+  onSelectSection: (Int) -> Unit,
+  touch: () -> Unit
+) {
+  // Reading frame subscribes this panel to every edit.
+  val panelFrame = frame
+  val selectedSectionId: Long = book.sections.getOrNull(selectedSection)?.id ?: 0L
+  var newCommentText by remember(selectedSectionId) { mutableStateOf("") }
+  EditorPanelTitle("Comments")
+  Text(
+    text = "Editorial comments and Chicago style notes, by chapter.",
+    fontSize = 13.sp,
+    color = AppleSecondary,
+    modifier = Modifier.padding(bottom = 6.dp)
+  )
+  if (book.sections.isEmpty()) {
+    Text(
+      text = "Add a chapter first; comments belong to a chapter.",
+      fontSize = 14.sp,
+      color = AppleInk,
+      modifier = Modifier.padding(vertical = 8.dp)
+    )
+    return
+  }
+  book.sections.forEachIndexed { index: Int, section: EditableSection ->
+    val isSelected: Boolean = index == selectedSection
+    val openCount: Int = book.comments.count { comment: EditableComment ->
+      comment.sectionId == section.id && !comment.isResolved
+    }
+    Surface(
+      color = if (isSelected) AppleSurface else AppleBackground,
+      shape = RoundedCornerShape(12.dp),
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(vertical = 3.dp)
+        .clickable { onSelectSection(index) }
+    ) {
+      Row(
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text(
+          text = "${index + 1}. ${section.title.ifBlank { "Untitled" }}",
+          fontSize = 15.sp,
+          fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+          color = AppleInk,
+          modifier = Modifier.weight(1f)
+        )
+        Text(
+          text = "$openCount open",
+          fontSize = 13.sp,
+          color = AppleSecondary
+        )
+      }
+    }
+  }
+
+  val section: EditableSection? = book.sections.getOrNull(selectedSection)
+  if (section == null) return
+  val comments: List<EditableComment> = book.comments.filter { comment: EditableComment ->
+    comment.sectionId == section.id
+  }
+  Spacer(modifier = Modifier.height(10.dp))
+  if (comments.isEmpty()) {
+    Text(
+      text = "No editorial comments yet for this chapter.",
+      fontSize = 14.sp,
+      color = AppleSecondary,
+      modifier = Modifier.padding(vertical = 8.dp)
+    )
+  }
+  comments.forEach { comment: EditableComment ->
+    Surface(
+      color = AppleSurface,
+      shape = RoundedCornerShape(12.dp),
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(vertical = 4.dp)
+    ) {
+      Column(modifier = Modifier.padding(16.dp)) {
+        Text(
+          text = listOf(
+            comment.authorName.ifBlank { "Reader" },
+            comment.authorRole,
+            if (comment.isResolved) "Resolved" else "Open"
+          ).filter { part: String -> part.isNotBlank() }.joinToString(" · "),
+          fontSize = 13.sp,
+          fontWeight = FontWeight.SemiBold,
+          color = AppleInk
+        )
+        EditorField("Comment", comment.commentText, tall = true) { value: String ->
+          comment.commentText = value
+          touch()
+        }
+        EditorField("CMOS reference", comment.cmosRuleReference) { value: String ->
+          comment.cmosRuleReference = value
+          touch()
+        }
+        Row(modifier = Modifier.padding(top = 4.dp)) {
+          TextButton(
+            onClick = {
+              comment.isResolved = !comment.isResolved
+              touch()
+            }
+          ) {
+            Text(
+              text = if (comment.isResolved) "Reopen" else "Resolve",
+              color = BwriterGold
+            )
+          }
+          TextButton(
+            onClick = {
+              book.comments = book.comments.filter { candidate: EditableComment ->
+                candidate !== comment
+              }
+              touch()
+            }
+          ) {
+            Text(text = "Delete", color = AppleSecondary)
+          }
+        }
+      }
+    }
+  }
+
+  EditorField("Add feedback or CMOS note", newCommentText, tall = true) { value: String ->
+    newCommentText = value
+  }
+  Button(
+    onClick = {
+      val text: String = newCommentText.trim()
+      if (text.isNotBlank()) {
+        val now: Long = currentTimeMillis()
+        val comment = EditableComment(
+          id = now + book.comments.size,
+          sectionId = section.id,
+          authorName = displayName,
+          authorRole = "AUTHOR",
+          commentText = text,
+          cmosRuleReference = "CMOS 17th Ed.",
+          isResolved = false,
+          timestamp = now
+        )
+        book.comments = book.comments + comment
+        newCommentText = ""
+        touch()
+      }
+    },
+    enabled = newCommentText.isNotBlank(),
+    colors = ButtonDefaults.buttonColors(
+      containerColor = AppleInk,
+      contentColor = Color.White
+    ),
+    modifier = Modifier.padding(top = 10.dp)
+  ) {
+    Text("Add comment")
   }
 }
 
