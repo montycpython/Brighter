@@ -108,7 +108,7 @@ object LocalDrafts {
     readableIndex(email).second
 
   private fun readableIndex(email: String): Pair<List<LocalDraft>, Boolean> {
-    val entries = readIndex(email) ?: return emptyList() to true
+    val entries = readIndex(email) ?: return emptyList<LocalDraft>() to true
     var failed = false
     val kept = entries.filter { entry ->
       val payload = vaultStored(key(email, entry.birthId))
