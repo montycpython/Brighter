@@ -17,11 +17,13 @@ import kotlin.js.toJsString
 //   getAuth(app)                           -> window.BwriterFirebase.getAuth
 //   new GoogleAuthProvider()               -> window.BwriterFirebase.GoogleAuthProvider
 //   signInWithPopup(auth, provider)        -> window.BwriterFirebase.signInWithPopup
+//   signInWithRedirect(auth, provider)     -> window.BwriterFirebase.signInWithRedirect
+//   getRedirectResult(auth)                -> window.BwriterFirebase.getRedirectResult
 //   signInAnonymously(auth)                -> window.BwriterFirebase.signInAnonymously
 //   onAuthStateChanged(auth, callback)     -> window.BwriterFirebase.onAuthStateChanged
 //   signOut(auth)                          -> window.BwriterFirebase.signOut
 //
-// index.html loads the SDK from the Firebase CDN and exposes those seven
+// index.html loads the SDK from the Firebase CDN and exposes those nine
 // functions as window.BwriterFirebase before this module starts.
 //
 // Each function below is a js() snippet: the compiler places the code string
@@ -43,8 +45,17 @@ private fun firebaseAuth(config: JsAny): JsAny =
 // Sign-in also asks for the Drive file scope and keeps the resulting
 // access token for the Drive backup, as the Android build does through
 // its own authorization flow.
-private fun firebaseSignInWithGoogle(auth: JsAny): Unit =
-  js("{ const provider = new window.BwriterFirebase.GoogleAuthProvider(); provider.setCustomParameters({ prompt: 'select_account' }); provider.addScope('https://www.googleapis.com/auth/drive.file'); window.BwriterFirebase.signInWithPopup(auth, provider).then((result) => { try { const cred = window.BwriterFirebase.GoogleAuthProvider.credentialFromResult(result); if (cred && cred.accessToken && window.BwriterDriveTokens) { window.BwriterDriveTokens.token = cred.accessToken; window.BwriterDriveTokens.expiresAt = Date.now() + 3500000; } } catch (e) { } }).catch((error) => console.error('Bwriter sign-in failed', error)); }")
+private fun firebaseSignInWithGoogle(
+  auth: JsAny,
+  onError: (JsString) -> Unit
+): Unit =
+  js("{ const provider = new window.BwriterFirebase.GoogleAuthProvider(); provider.setCustomParameters({ prompt: 'select_account' }); provider.addScope('https://www.googleapis.com/auth/drive.file'); const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true; const rememberDriveToken = (result) => { try { const cred = window.BwriterFirebase.GoogleAuthProvider.credentialFromResult(result); if (cred && cred.accessToken && window.BwriterDriveTokens) { window.BwriterDriveTokens.token = cred.accessToken; window.BwriterDriveTokens.expiresAt = Date.now() + 3500000; } } catch (e) { } }; const fail = (error) => { const code = error && error.code ? error.code : 'auth/unknown'; console.error('Bwriter sign-in failed', error); onError(code); }; try { const signIn = standalone ? window.BwriterFirebase.signInWithRedirect : window.BwriterFirebase.signInWithPopup; if (typeof signIn !== 'function') { fail({ code: 'auth/operation-not-supported-in-this-environment' }); } else { signIn(auth, provider).then(rememberDriveToken).catch(fail); } } catch (error) { fail(error); } }")
+
+private fun firebaseCompleteRedirectSignIn(
+  auth: JsAny,
+  onError: (JsString) -> Unit
+): Unit =
+  js("{ const fail = (error) => { const code = error && error.code ? error.code : 'auth/unknown'; console.error('Bwriter redirect sign-in failed', error); onError(code); }; try { if (typeof window.BwriterFirebase.getRedirectResult === 'function') window.BwriterFirebase.getRedirectResult(auth).then((result) => { if (!result) return; try { const cred = window.BwriterFirebase.GoogleAuthProvider.credentialFromResult(result); if (cred && cred.accessToken && window.BwriterDriveTokens) { window.BwriterDriveTokens.token = cred.accessToken; window.BwriterDriveTokens.expiresAt = Date.now() + 3500000; } } catch (e) { } }).catch(fail); } catch (error) { fail(error); } }")
 
 private fun firebaseSignOut(auth: JsAny): Unit =
   js("{ window.BwriterFirebase.signOut(auth); }")
@@ -74,6 +85,22 @@ object AuthState {
     internal set
   var displayName: String by mutableStateOf("")
     internal set
+  var signInError: String by mutableStateOf("")
+    internal set
+}
+
+private fun signInErrorMessage(code: String): String = when (code) {
+  "auth/popup-blocked" ->
+    "Sign-in was blocked by the browser. Allow popups for this site, then try again."
+  "auth/popup-closed-by-user", "auth/cancelled-popup-request" ->
+    "Sign-in was cancelled before it finished."
+  "auth/network-request-failed" ->
+    "Sign-in could not reach Google. Check the connection, then try again."
+  "auth/unauthorized-domain" ->
+    "Sign-in is not authorized for this web address."
+  "auth/operation-not-supported-in-this-environment" ->
+    "Sign-in is not supported in this browser mode."
+  else -> "Sign-in failed ($code). Try again."
 }
 
 object FirebaseAuth {
@@ -108,13 +135,24 @@ object FirebaseAuth {
         val email = jsonStringField(text, "email")
         AuthState.email = email.ifBlank { null }
         AuthState.displayName = jsonStringField(text, "name")
-        if (email.isNotBlank()) reportBoot(email.toJsString())
+        if (email.isNotBlank()) {
+          AuthState.signInError = ""
+          reportBoot(email.toJsString())
+        }
       }
+    }
+    firebaseCompleteRedirectSignIn(auth) { code: JsString ->
+      AuthState.signInError = signInErrorMessage(code.toString())
     }
     reportFailures()
   }
 
-  fun signInWithGoogle() = firebaseSignInWithGoogle(auth)
+  fun signInWithGoogle() {
+    AuthState.signInError = ""
+    firebaseSignInWithGoogle(auth) { code: JsString ->
+      AuthState.signInError = signInErrorMessage(code.toString())
+    }
+  }
 
   fun signOut() = firebaseSignOut(auth)
 }

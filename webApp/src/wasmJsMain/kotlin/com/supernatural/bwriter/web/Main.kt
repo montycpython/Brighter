@@ -152,6 +152,15 @@ private fun SignInScreen() {
           modifier = Modifier.padding(vertical = 6.dp)
         )
       }
+      if (AuthState.signInError.isNotBlank()) {
+        Spacer(modifier = Modifier.height(14.dp))
+        Text(
+          text = AuthState.signInError,
+          fontSize = 14.sp,
+          color = MaterialTheme.colorScheme.error,
+          modifier = Modifier.widthIn(max = 320.dp)
+        )
+      }
       Spacer(modifier = Modifier.height(14.dp))
       TextButton(onClick = { openPrivacyPolicy() }) {
         Text(text = "Privacy Policy", color = AppleSecondary, fontSize = 14.sp)
