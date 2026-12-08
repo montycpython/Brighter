@@ -1028,9 +1028,14 @@ private fun EditorCollapsibleGroup(
 private fun EditorCharacterCard(
   character: EditableCharacter,
   startExpanded: Boolean,
+  frame: Int,
   touch: () -> Unit,
   onRemove: () -> Unit
 ) {
+  // Reading frame forces this card to recompose on every edit. The
+  // character object is mutated in place, so without a changing
+  // parameter Compose can skip the card and the text field reverts.
+  val cardFrame = frame
   var expanded by remember { mutableStateOf(startExpanded) }
   Surface(
     color = AppleSurface,
@@ -1081,9 +1086,14 @@ private fun EditorCharacterCard(
 private fun EditorSettingCard(
   setting: EditableSetting,
   startExpanded: Boolean,
+  frame: Int,
   touch: () -> Unit,
   onRemove: () -> Unit
 ) {
+  // Reading frame forces this card to recompose on every edit. The
+  // setting object is mutated in place, so without a changing
+  // parameter Compose can skip the card and the text field reverts.
+  val cardFrame = frame
   var expanded by remember { mutableStateOf(startExpanded) }
   Surface(
     color = AppleSurface,
@@ -1147,6 +1157,7 @@ private fun EditorCastWorldPanel(book: EditableBook, frame: Int, touch: () -> Un
     EditorCharacterCard(
       character = character,
       startExpanded = character.id == freshCharacterId,
+      frame = frame,
       touch = touch,
       onRemove = {
         book.characters = book.characters.filterIndexed { i, _ -> i != index }
@@ -1176,6 +1187,7 @@ private fun EditorCastWorldPanel(book: EditableBook, frame: Int, touch: () -> Un
     EditorSettingCard(
       setting = setting,
       startExpanded = setting.id == freshSettingId,
+      frame = frame,
       touch = touch,
       onRemove = {
         book.settings = book.settings.filterIndexed { i, _ -> i != index }
