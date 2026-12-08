@@ -647,18 +647,18 @@ private fun EditorFrontMatterPanel(book: EditableBook, frame: Int, touch: () -> 
   // Reading frame subscribes this panel to every edit.
   val panelFrame = frame
   EditorPanelTitle("Front matter")
-  EditorCollapsibleGroup("Publication", initiallyExpanded = true) {
+  EditorCollapsibleGroup("Publication", initiallyExpanded = true, frame = frame) {
     EditorField("Publisher", book.publisher) { book.publisher = it; touch() }
     EditorField("Edition", book.edition) { book.edition = it; touch() }
     EditorField("Year", book.year) { book.year = it; touch() }
     EditorField("ISBN", book.isbn) { book.isbn = it; touch() }
   }
-  EditorCollapsibleGroup("Opening pages", initiallyExpanded = false) {
+  EditorCollapsibleGroup("Opening pages", initiallyExpanded = false, frame = frame) {
     EditorField("Dedication", book.dedication, tall = true) { book.dedication = it; touch() }
     EditorField("Epigraph", book.epigraphText, tall = true) { book.epigraphText = it; touch() }
     EditorField("Epigraph author", book.epigraphAuthor) { book.epigraphAuthor = it; touch() }
   }
-  EditorCollapsibleGroup("Copyright page", initiallyExpanded = false) {
+  EditorCollapsibleGroup("Copyright page", initiallyExpanded = false, frame = frame) {
     EditorField("Copyright page text", book.copyrightText, tall = true) {
       book.copyrightText = it; touch()
     }
@@ -1001,8 +1001,13 @@ private fun EditorCollapseHeader(title: String, expanded: Boolean, onToggle: () 
 private fun EditorCollapsibleGroup(
   title: String,
   initiallyExpanded: Boolean,
+  frame: Int,
   content: @Composable () -> Unit
 ) {
+  // Reading frame forces this group to recompose on every edit. The
+  // book object is mutated in place, so without a changing parameter
+  // Compose can skip the group and its text fields revert.
+  val groupFrame = frame
   var expanded by remember { mutableStateOf(initiallyExpanded) }
   Surface(
     color = AppleSurface,
