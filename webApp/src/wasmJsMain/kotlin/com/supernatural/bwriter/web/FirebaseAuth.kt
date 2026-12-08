@@ -108,7 +108,12 @@ object FirebaseAuth {
     firebaseAuth(
       firebaseConfigObject(
         FirebaseConfig.API_KEY.toJsString(),
-        FirebaseConfig.AUTH_DOMAIN.toJsString(),
+        // The app is served from bwriterapp.web.app, so the auth
+        // handler must live on that same domain. With the default
+        // firebaseapp.com authDomain, browsers that partition
+        // third-party storage lose the redirect sign-in result and
+        // return the user to the sign-in screen signed out.
+        "bwriterapp.web.app".toJsString(),
         FirebaseConfig.PROJECT_ID.toJsString(),
         FirebaseConfig.STORAGE_BUCKET.toJsString(),
         FirebaseConfig.MESSAGING_SENDER_ID.toJsString(),
