@@ -399,19 +399,37 @@ private fun BlockView(block: ReaderBlock) {
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun KatexBlock(tex: String) {
+  // Display math has no fixed height: a stacked fraction or a tall
+  // integral runs well past a single line, and a fixed box would
+  // clip it. Measure the painted element and feed its height back
+  // into the layout, as HtmlParagraphView does for inline math.
+  var element by remember { mutableStateOf<HTMLElement?>(null) }
+  var heightDp by remember(tex) { mutableStateOf(64) }
+  LaunchedEffect(element, tex) {
+    val el = element ?: return@LaunchedEffect
+    repeat(8) {
+      delay(150)
+      val measured = elementScrollHeight(el)
+      if (measured > 0 && measured != heightDp) {
+        heightDp = measured
+      }
+    }
+  }
   Box(
     modifier = Modifier.fillMaxWidth(),
     contentAlignment = Alignment.TopCenter
   ) {
     WebElementView(
-      factory = { document.createElement("div") as HTMLElement },
+      factory = {
+        (document.createElement("div") as HTMLElement).also { element = it }
+      },
       modifier = Modifier
         .widthIn(max = 680.dp)
         .fillMaxWidth()
-        .height(64.dp)
+        .height(heightDp.dp)
         .padding(horizontal = 28.dp),
-      update = { element ->
-        element.innerHTML = MathRender.render(tex, displayMode = true)
+      update = { el ->
+        el.innerHTML = MathRender.render(tex, displayMode = true)
       }
     )
   }

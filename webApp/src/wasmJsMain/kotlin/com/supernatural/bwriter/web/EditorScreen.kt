@@ -196,14 +196,31 @@ fun EditorScreen(
             } else {
               busy = true
               notice = "Submitting…"
+              // The fields stay live while a submit runs, and every
+              // edit advances revision. Remember the revision being
+              // submitted: if it has moved by the time success lands,
+              // the newer edits were not in the submitted payload,
+              // so their draft must be kept, never cleared.
+              val submittedRevision = revision
               BookSync.save(email, displayName, book, scalar) { success, message ->
                 busy = false
                 notice = message
                 if (success) {
-                  draftNote = if (LocalDrafts.clear(email, book.birthId)) {
-                    ""
+                  if (revision == submittedRevision) {
+                    draftNote = if (LocalDrafts.clear(email, book.birthId)) {
+                      ""
+                    } else {
+                      "Submitted, but the local draft could not be cleared on this device — it may still appear in My Books."
+                    }
+                  } else if (persistDraft()) {
+                    draftNote =
+                      "Submitted. Edits made while it was submitting are saved as a draft on this device — submit again to send them."
                   } else {
-                    "Submitted, but the local draft could not be cleared on this device — it may still appear in My Books."
+                    // persistDraft's own failure note says nothing was
+                    // submitted; here the submit did land, so say what
+                    // actually stands.
+                    draftNote =
+                      "Submitted, but edits made while it was submitting could not be saved as a draft on this device — storage is unavailable."
                   }
                   revision++
                 }

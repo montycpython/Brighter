@@ -30,7 +30,7 @@
     }
   </style>
   <script>
-    window.__bwriterShellBuild = '2026-12-08.6';
+    window.__bwriterShellBuild = '2026-12-13.1';
   </script>
   <script>
     // Boot capture: installed before anything else on the page. Records
@@ -270,42 +270,64 @@
     window.BwriterDriveTokens = { token: '', expiresAt: 0 };
     let bwriterTokenClient = null;
     let bwriterTokenWaiter = null;
+    // The token client is created once, so its callbacks must reach
+    // the CURRENT request's resolver, never the first one's: a
+    // callback closing over the first finish would resolve a settled
+    // promise and leave every later request — after the token
+    // expires, or after a first refusal — waiting forever.
+    let bwriterTokenFinish = null;
     function bwriterDriveToken() {
       if (window.BwriterDriveTokens.token &&
           Date.now() < window.BwriterDriveTokens.expiresAt) {
         return Promise.resolve(window.BwriterDriveTokens.token);
       }
       if (bwriterTokenWaiter) return bwriterTokenWaiter;
-      bwriterTokenWaiter = new Promise((resolve) => {
-        const finish = (token) => { bwriterTokenWaiter = null; resolve(token); };
-        if (!window.google || !google.accounts || !google.accounts.oauth2) {
-          finish('');
-          return;
+      // The waiter is assigned before any finish can run: a Promise
+      // executor runs synchronously, so finishing inside one would
+      // clear the waiter and then be overwritten by the assignment,
+      // leaving a settled empty promise that every later call
+      // returns forever.
+      let resolveWaiter = null;
+      bwriterTokenWaiter = new Promise((resolve) => { resolveWaiter = resolve; });
+      const waiter = bwriterTokenWaiter;
+      const finish = (token) => {
+        bwriterTokenWaiter = null;
+        bwriterTokenFinish = null;
+        resolveWaiter(token);
+      };
+      bwriterTokenFinish = finish;
+      if (!window.google || !google.accounts || !google.accounts.oauth2) {
+        finish('');
+        return waiter;
+      }
+      try {
+        if (!bwriterTokenClient) {
+          bwriterTokenClient = google.accounts.oauth2.initTokenClient({
+            client_id: '200758170739-868t5p0ij0tq59kko5in839206mkcrfe.apps.googleusercontent.com',
+            scope: 'https://www.googleapis.com/auth/drive.file',
+            callback: (resp) => {
+              const done = bwriterTokenFinish;
+              if (!done) return;
+              if (resp && resp.access_token) {
+                window.BwriterDriveTokens.token = resp.access_token;
+                window.BwriterDriveTokens.expiresAt =
+                  Date.now() + ((resp.expires_in || 3600) - 60) * 1000;
+                done(resp.access_token);
+              } else {
+                done('');
+              }
+            },
+            error_callback: () => {
+              const done = bwriterTokenFinish;
+              if (done) done('');
+            }
+          });
         }
-        try {
-          if (!bwriterTokenClient) {
-            bwriterTokenClient = google.accounts.oauth2.initTokenClient({
-              client_id: '200758170739-868t5p0ij0tq59kko5in839206mkcrfe.apps.googleusercontent.com',
-              scope: 'https://www.googleapis.com/auth/drive.file',
-              callback: (resp) => {
-                if (resp && resp.access_token) {
-                  window.BwriterDriveTokens.token = resp.access_token;
-                  window.BwriterDriveTokens.expiresAt =
-                    Date.now() + ((resp.expires_in || 3600) - 60) * 1000;
-                  finish(resp.access_token);
-                } else {
-                  finish('');
-                }
-              },
-              error_callback: () => finish('')
-            });
-          }
-          bwriterTokenClient.requestAccessToken({ prompt: '' });
-        } catch (e) {
-          finish('');
-        }
-      });
-      return bwriterTokenWaiter;
+        bwriterTokenClient.requestAccessToken({ prompt: '' });
+      } catch (e) {
+        finish('');
+      }
+      return waiter;
     }
     const DRIVE_FILES = 'https://www.googleapis.com/drive/v3/files';
     const DRIVE_UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
@@ -528,11 +550,20 @@
         const raw = localStorage.getItem('bwriter.bootlog');
         if (!raw) return;
         const log = JSON.parse(raw);
-        if (!log.errors || log.errors.length === 0) return;
+        const errors = Array.isArray(log.errors) ? log.errors : [];
+        const prevErrors = Array.isArray(log.prevErrors) ? log.prevErrors : [];
+        if (errors.length === 0 && prevErrors.length === 0) return;
         const F = window.BwriterFirestore;
         const db = F.getFirestore(window.BwriterFirebase.getApp());
-        const lines = log.errors.map((e) =>
-          '[' + e.kind + '] ' + e.message + (e.stack ? '\n' + e.stack : ''));
+        const format = (e) =>
+          '[' + e.kind + '] ' + e.message + (e.stack ? '\n' + e.stack : '');
+        const lines = [];
+        if (prevErrors.length) {
+          lines.push('Previous load:\n' + prevErrors.map(format).join('\n\n'));
+        }
+        if (errors.length) {
+          lines.push('This load:\n' + errors.map(format).join('\n\n'));
+        }
         const id = 'report_' + Date.now() + '_' +
           Math.floor(Math.random() * 1000000);
         await F.setDoc(F.doc(db, 'mail', id), {

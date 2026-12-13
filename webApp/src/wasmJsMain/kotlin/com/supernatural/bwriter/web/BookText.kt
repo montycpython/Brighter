@@ -173,12 +173,15 @@ fun parseFrontMatter(payload: String): BookFrontMatter =
 /** The book's sections in reading order; empty when the payload has none. */
 fun parseBookSections(payload: String): List<BookSection> =
   jsonObjectArray(payload, "sections").map { obj ->
+    val content = jsonStringField(obj, "content")
     BookSection(
       id = jsonStringField(obj, "id"),
       title = jsonStringField(obj, "title"),
       orderIndex = jsonLongField(obj, "orderIndex"),
-      content = jsonStringField(obj, "content"),
-      wordCount = jsonLongField(obj, "wordCount"),
+      content = content,
+      // Counted from the content itself, never the stored field, so
+      // a stale stored count cannot move the totals the author sees.
+      wordCount = countWords(content).toLong(),
       headerIllustrationUri = jsonStringField(obj, "headerIllustrationUri"),
       headerIllustrationCaption = jsonStringField(obj, "headerIllustrationCaption"),
       tailIllustrationUri = jsonStringField(obj, "tailIllustrationUri"),

@@ -195,6 +195,7 @@ fun parseEditableBook(payload: String): EditableBook? {
     isPublicInCommunity = jsonBoolField(payload, "isPublicInCommunity")
   )
   book.sections = jsonObjectArray(payload, "sections").mapIndexed { position, obj ->
+    val content = jsonStringField(obj, "content")
     EditableSection(
       id = jsonLongField(obj, "id"),
       matterType = fieldOr(obj, "matterType", "TEXT_BODY"),
@@ -206,7 +207,7 @@ fun parseEditableBook(payload: String): EditableBook? {
       } else {
         position + 1
       },
-      content = jsonStringField(obj, "content"),
+      content = content,
       aiDraftPrompt = jsonStringField(obj, "aiDraftPrompt"),
       contributorNotes = jsonStringField(obj, "contributorNotes"),
       assignedAuthor = fieldOr(obj, "assignedAuthor", "Author"),
@@ -217,7 +218,10 @@ fun parseEditableBook(payload: String): EditableBook? {
       headerIllustrationCaption = jsonStringField(obj, "headerIllustrationCaption"),
       tailIllustrationUri = jsonStringField(obj, "tailIllustrationUri"),
       tailIllustrationCaption = jsonStringField(obj, "tailIllustrationCaption"),
-      wordCount = jsonLongField(obj, "wordCount").toInt(),
+      // Counted from the content itself, never the stored field: a
+      // stale stored count must not move the submission floor, the
+      // totals the author sees, or the count written back on submit.
+      wordCount = countWords(content),
       hasPendingRevision = jsonBoolField(obj, "hasPendingRevision"),
       pendingEditedContent = jsonStringField(obj, "pendingEditedContent"),
       originalAuthorContent = jsonStringField(obj, "originalAuthorContent"),
