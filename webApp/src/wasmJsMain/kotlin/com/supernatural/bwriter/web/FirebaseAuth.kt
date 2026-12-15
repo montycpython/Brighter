@@ -57,14 +57,17 @@ private fun firebaseCompleteRedirectSignIn(
 ): Unit =
   js("{ const fail = (error) => { const code = error && error.code ? error.code : 'auth/unknown'; console.error('Bwriter redirect sign-in failed', error); onError(code); }; try { if (typeof window.BwriterFirebase.getRedirectResult === 'function') window.BwriterFirebase.getRedirectResult(auth).then((result) => { if (!result) return; try { const cred = window.BwriterFirebase.GoogleAuthProvider.credentialFromResult(result); if (cred && cred.accessToken && window.BwriterDriveTokens) { window.BwriterDriveTokens.token = cred.accessToken; window.BwriterDriveTokens.expiresAt = Date.now() + 3500000; } } catch (e) { } }).catch(fail); } catch (error) { fail(error); } }")
 
+// The cached Drive token belongs to the account that granted it.
+// Signing out drops it at once, so the next account on this device
+// can never read or write the previous account's Drive with it.
 private fun firebaseSignOut(auth: JsAny): Unit =
-  js("{ window.BwriterFirebase.signOut(auth); }")
+  js("{ if (window.BwriterDriveTokens) { window.BwriterDriveTokens.token = ''; window.BwriterDriveTokens.expiresAt = 0; } window.BwriterFirebase.signOut(auth); }")
 
 // The JS adapter extracts the user's email and display name as one small
 // JSON document (or null when signed out) — the same values the Android
 // build keys standing and mail on.
 private fun firebaseObserveAuth(auth: JsAny, callback: (JsString?) -> Unit): Unit =
-  js("{ window.BwriterFirebase.onAuthStateChanged(auth, (user) => callback(user ? JSON.stringify({ email: user.email || '', name: user.displayName || '' }) : null)); }")
+  js("{ window.BwriterFirebase.onAuthStateChanged(auth, (user) => { if (!user && window.BwriterDriveTokens) { window.BwriterDriveTokens.token = ''; window.BwriterDriveTokens.expiresAt = 0; } callback(user ? JSON.stringify({ email: user.email || '', name: user.displayName || '' }) : null); }); }")
 
 // Hands the signed-in address to the page's boot reporter: if the
 // on-device boot record holds startup errors, the page mails them to
