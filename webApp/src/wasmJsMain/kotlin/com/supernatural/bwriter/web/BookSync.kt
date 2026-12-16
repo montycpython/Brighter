@@ -124,7 +124,14 @@ object BookSync {
         }
       }
       FirestoreBooks.findIndexEntry(COL_PENDING, book.id, email) { pendingText ->
-        val pendingId = if (pendingText.isNotBlank() && pendingText != "ERR") {
+        // A failed lookup is not "not pending": routing on it could
+        // duplicate the queue entry. Stop, as the standing and
+        // cloud-copy checks above already do.
+        if (pendingText == "ERR") {
+          onDone(false, "The pending queue could not be checked. Nothing was submitted.")
+          return@findIndexEntry
+        }
+        val pendingId = if (pendingText.isNotBlank()) {
           jsonStringField(pendingText, "__id")
         } else {
           ""
@@ -137,7 +144,11 @@ object BookSync {
           )
         } else {
           FirestoreBooks.findIndexEntry(COL_REGISTRY, book.id, email) { registryText ->
-            val registryId = if (registryText.isNotBlank() && registryText != "ERR") {
+            if (registryText == "ERR") {
+              onDone(false, "The registry could not be checked. Nothing was submitted.")
+              return@findIndexEntry
+            }
+            val registryId = if (registryText.isNotBlank()) {
               jsonStringField(registryText, "__id")
             } else {
               ""
@@ -158,7 +169,14 @@ object BookSync {
               )
             } else {
               FirestoreBooks.fetchDocText("registry/$registryId/content/fullText") { contentText ->
-                val storedPayload = if (contentText.isNotBlank() && contentText != "ERR") {
+                if (contentText == "ERR") {
+                  onDone(
+                    false,
+                    "The published copy could not be checked. Nothing was submitted."
+                  )
+                  return@fetchDocText
+                }
+                val storedPayload = if (contentText.isNotBlank()) {
                   jsonStringField(contentText, "payload")
                 } else {
                   ""
@@ -372,6 +390,12 @@ fun recordApprovalUnits(
       return@fetchCollectionText
     }
     FirestoreBooks.fetchQueryText("editorAssignments", "fileId", fileId) { assignText ->
+      // A failed assignments read must not record a partial grant set
+      // and report it written; the next submit retries the whole set.
+      if (assignText == "ERR") {
+        onDone("FAILED")
+        return@fetchQueryText
+      }
       val now = currentTimeMillis()
       val seasonYear = UnitChain.seasonYearFor(now)
       val allUnits = jsonObjectArray("{\"x\":$unitsText}", "x").map { obj ->
@@ -389,7 +413,7 @@ fun recordApprovalUnits(
       }
       val grants = mutableListOf<Pair<String, String>>()
       grants.add(authorEmail.lowercase().trim() to UnitRoles.AUTHOR)
-      if (assignText != "ERR" && assignText.isNotBlank()) {
+      if (assignText.isNotBlank()) {
         jsonObjectArray("{\"x\":$assignText}", "x")
           .filter { jsonStringField(it, "status") == "APPROVED" }
           .map { jsonStringField(it, "editorEmail").lowercase().trim() }
