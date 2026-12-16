@@ -1,5 +1,18 @@
 package com.supernatural.bwriter.web
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -11,8 +24,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -30,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -501,26 +517,99 @@ private fun EditorGuidedPanel(
   }
   if (step !in stepTitles.indices) step = 0
 
+  // Quest points are counted from real work only: a finished step
+  // and each word milestone the draft has truly passed.
+  val wordMilestones = listOf(500, 1000, 2500, 5000)
+  val questPoints = doneCount * 100 +
+    wordMilestones.count { words > it } * 50
+  // The count when this session opened: finishing a step during
+  // the session earns the celebration banner below.
+  val openingDoneCount = remember { doneCount }
+  val progress by animateFloatAsState(
+    targetValue = doneCount.toFloat() / stepTitles.size.toFloat(),
+    animationSpec = spring(
+      dampingRatio = Spring.DampingRatioMediumBouncy,
+      stiffness = Spring.StiffnessLow
+    ),
+    label = "guidedProgress"
+  )
+
   EditorPanelTitle("Guided Session")
   Text(
-    text = "$doneCount of ${stepTitles.size} steps complete",
+    text = "$doneCount of ${stepTitles.size} steps complete" +
+      " \u00b7 $questPoints quest points",
     fontSize = 14.sp,
     color = BwriterGold,
     modifier = Modifier.padding(bottom = 6.dp)
   )
-  // Progress bar: the gold fill is the share of steps truly done.
+  // Progress bar: the gold fill springs to the share of steps
+  // truly done whenever a step falls.
   Box(
     modifier = Modifier
       .fillMaxWidth()
-      .height(8.dp)
-      .background(AppleSurface, RoundedCornerShape(4.dp))
+      .height(12.dp)
+      .background(AppleSurface, RoundedCornerShape(6.dp))
   ) {
     Box(
       modifier = Modifier
-        .fillMaxWidth(doneCount.toFloat() / stepTitles.size.toFloat())
-        .height(8.dp)
-        .background(BwriterGold, RoundedCornerShape(4.dp))
+        .fillMaxWidth(progress.coerceIn(0f, 1f))
+        .height(12.dp)
+        .background(BwriterGold, RoundedCornerShape(6.dp))
     )
+  }
+  Spacer(modifier = Modifier.height(12.dp))
+  // The quest trail: seven ports on one road. A finished port is
+  // gold with its check; the port the writer stands on breathes.
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    modifier = Modifier.fillMaxWidth()
+  ) {
+    stepTitles.forEachIndexed { index, _ ->
+      GuidedTrailNode(
+        label = if (stepDone[index]) "\u2713" else "${index + 1}",
+        done = stepDone[index],
+        current = index == step,
+        onClick = { step = index }
+      )
+      if (index < stepTitles.lastIndex) {
+        Box(
+          modifier = Modifier
+            .weight(1f)
+            .height(3.dp)
+            .background(
+              if (stepDone[index]) BwriterGold else AppleSurface
+            )
+        )
+      }
+    }
+  }
+  AnimatedVisibility(
+    visible = doneCount > openingDoneCount,
+    enter = fadeIn(animationSpec = tween(durationMillis = 350)) +
+      expandVertically(animationSpec = tween(durationMillis = 350)),
+    exit = fadeOut(animationSpec = tween(durationMillis = 200)) +
+      shrinkVertically(animationSpec = tween(durationMillis = 200))
+  ) {
+    Surface(
+      color = AppleSurface,
+      shape = RoundedCornerShape(14.dp),
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(top = 12.dp)
+    ) {
+      Text(
+        text = if (doneCount == stepTitles.size) {
+          "\u2726 Every step complete. The book is ready to submit."
+        } else {
+          "\u2726 Step complete \u2014 $doneCount of " +
+            "${stepTitles.size}. The road opens ahead."
+        },
+        fontSize = 15.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = BwriterGold,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+      )
+    }
   }
   Spacer(modifier = Modifier.height(10.dp))
   stepTitles.forEachIndexed { index, title ->
@@ -528,8 +617,12 @@ private fun EditorGuidedPanel(
       verticalAlignment = Alignment.CenterVertically,
       modifier = Modifier
         .fillMaxWidth()
+        .background(
+          if (index == step) AppleSurface else Color.Transparent,
+          RoundedCornerShape(10.dp)
+        )
         .clickable { step = index }
-        .padding(vertical = 5.dp)
+        .padding(horizontal = 10.dp, vertical = 7.dp)
     ) {
       Text(
         text = if (stepDone[index]) "✓" else "${index + 1}",
@@ -657,6 +750,18 @@ private fun EditorGuidedPanel(
         fontSize = 15.sp,
         color = AppleInk
       )
+      Spacer(modifier = Modifier.height(10.dp))
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        wordMilestones.forEachIndexed { index, milestone ->
+          GuidedMilestoneChip(
+            label = "$milestone",
+            passed = words > milestone
+          )
+          if (index < wordMilestones.lastIndex) {
+            Spacer(modifier = Modifier.width(6.dp))
+          }
+        }
+      }
       TextButton(onClick = { onOpenPanel(PANEL_CHAPTERS) }) {
         Text("Write in Chapters", color = BwriterGold)
       }
@@ -712,6 +817,95 @@ private fun EditorGuidedPanel(
   }
   TextButton(onClick = { onOpenPanel(PANEL_OVERVIEW) }) {
     Text("Write freely instead", color = AppleSecondary)
+  }
+}
+
+/**
+ * One port on the guided quest trail. A finished port pops to
+ * gold; the current port breathes on a slow pulse so the eye
+ * always knows where the writer stands.
+ */
+@Composable
+private fun GuidedTrailNode(
+  label: String,
+  done: Boolean,
+  current: Boolean,
+  onClick: () -> Unit
+) {
+  val popScale by animateFloatAsState(
+    targetValue = if (done) 1.12f else 1f,
+    animationSpec = spring(
+      dampingRatio = Spring.DampingRatioMediumBouncy,
+      stiffness = Spring.StiffnessMedium
+    ),
+    label = "guidedNodePop"
+  )
+  // Only the port the writer stands on runs the pulse; the other
+  // six hold still and cost nothing.
+  val scale = if (current && !done) {
+    val pulse = rememberInfiniteTransition(label = "guidedPulse")
+    val pulseScale by pulse.animateFloat(
+      initialValue = 1f,
+      targetValue = 1.18f,
+      animationSpec = infiniteRepeatable(
+        animation = tween(durationMillis = 750),
+        repeatMode = RepeatMode.Reverse
+      ),
+      label = "guidedPulseScale"
+    )
+    pulseScale
+  } else {
+    popScale
+  }
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier = Modifier
+      .size(34.dp)
+      .graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+      }
+      .background(
+        if (done) BwriterGold else AppleSurface,
+        CircleShape
+      )
+      .clickable { onClick() }
+  ) {
+    Text(
+      text = label,
+      fontSize = 14.sp,
+      fontWeight = FontWeight.Bold,
+      color = if (done) Color.White else AppleSecondary
+    )
+  }
+}
+
+/** A word milestone on the drafting step; gold once truly passed. */
+@Composable
+private fun GuidedMilestoneChip(label: String, passed: Boolean) {
+  val chipScale by animateFloatAsState(
+    targetValue = if (passed) 1.1f else 1f,
+    animationSpec = spring(
+      dampingRatio = Spring.DampingRatioMediumBouncy,
+      stiffness = Spring.StiffnessMedium
+    ),
+    label = "guidedMilestonePop"
+  )
+  Surface(
+    color = if (passed) BwriterGold else AppleSurface,
+    shape = RoundedCornerShape(50),
+    modifier = Modifier.graphicsLayer {
+      scaleX = chipScale
+      scaleY = chipScale
+    }
+  ) {
+    Text(
+      text = if (passed) "\u2713 $label" else label,
+      fontSize = 13.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = if (passed) Color.White else AppleSecondary,
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+    )
   }
 }
 
