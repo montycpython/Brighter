@@ -49,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -73,7 +74,6 @@ import com.supernatural.bwriter.ui.theme.BookGoldDark
 import com.supernatural.bwriter.ui.theme.InkBlack
 import com.supernatural.bwriter.ui.theme.ParchmentCream
 import com.supernatural.bwriter.ui.theme.ParchmentPaper
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 
@@ -741,7 +741,27 @@ fun IllustrationPreview(
                 )
             }
             else -> {
-                if (IllustrationUris.isLoadable(uriString, ownBook)) {
+                if (IllustrationUris.isEmbedded(uriString)) {
+                    val bitmap = remember(uriString) {
+                        try {
+                            val encoded = uriString.substringAfter("base64,", "")
+                            val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+                            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        } catch (e: Exception) {
+                            null
+                        }
+                    }
+                    if (bitmap != null) {
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = caption.ifBlank { "Chapter Illustration" },
+                            modifier = Modifier
+                                .height(maxHeight.dp)
+                                .clip(RoundedCornerShape(3.dp)),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
+                } else if (IllustrationUris.isLoadable(uriString, ownBook)) {
                     AsyncImage(
                         model = uriString,
                         contentDescription = caption.ifBlank { "Chapter Illustration" },

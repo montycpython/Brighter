@@ -38,6 +38,7 @@ import com.supernatural.bwriter.data.SystemAiConfig
 import com.supernatural.bwriter.data.UnitChain
 import com.supernatural.bwriter.data.RestoredBook
 import com.supernatural.bwriter.data.GoogleDriveClient
+import com.supernatural.bwriter.data.IllustrationEmbedder
 import com.supernatural.bwriter.data.IllustrationUris
 import com.supernatural.bwriter.export.CmosPdfExporter
 import com.supernatural.bwriter.model.DriveSyncStatus
@@ -1612,8 +1613,11 @@ class BwriterViewModel(
                 if (manuscript.birthId.isBlank()) {
                     repository.updateManuscript(stamped)
                 }
+                val submittedSections = withContext(Dispatchers.IO) {
+                    IllustrationEmbedder.embedSections(appContext, sections)
+                }
                 val payloadJson = networkService.buildPayloadJson(
-                    stamped, sections, characters, settings, comments, _currentUser.value, isPublicInCommunity
+                    stamped, submittedSections, characters, settings, comments, _currentUser.value, isPublicInCommunity
                 )
                 val prevStampHash = manuscript.stampHash
                 val newStampHash = sha256Hex("$authorAddress|$birthId|$prevStampHash|$payloadJson")
@@ -1628,7 +1632,7 @@ class BwriterViewModel(
                 )
                 val result = networkService.syncManuscriptToBackRoom(
                     manuscript = stamped,
-                    sections = sections,
+                    sections = submittedSections,
                     characters = characters,
                     settings = settings,
                     comments = comments,
@@ -1650,7 +1654,7 @@ class BwriterViewModel(
                         networkService.recordApprovalUnits(entry)
                     }
                     val payload = networkService.buildPayloadJson(
-                        fullyStamped, sections, characters, settings, comments, _currentUser.value, isPublicInCommunity
+                        fullyStamped, submittedSections, characters, settings, comments, _currentUser.value, isPublicInCommunity
                     )
                     val driveResult = googleDriveClient.accessToken(interactive = true).fold(
                         onSuccess = { token -> googleDriveClient.saveBook(token, birthId, manuscript.title, payload) },

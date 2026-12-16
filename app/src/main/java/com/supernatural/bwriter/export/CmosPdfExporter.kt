@@ -1036,6 +1036,16 @@ object CmosPdfExporter {
                         BitmapFactory.decodeResource(context.resources, resId, opts)
                     } else null
                 }
+                IllustrationUris.isEmbedded(uriString) -> {
+                    val encoded = uriString.substringAfter("base64,", "")
+                    val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    val opts = BitmapFactory.Options().apply {
+                        inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, reqWidth, reqHeight)
+                    }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                }
                 uriString.startsWith("content://") || uriString.startsWith("file://") -> {
                     val uri = Uri.parse(uriString)
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
