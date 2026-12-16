@@ -795,6 +795,9 @@ private fun IllustrationView(uri: String, caption: String, ownBook: Boolean) {
   val src = when {
     uri == "drawable:head_engraving" -> "plate-head.jpg"
     uri == "drawable:tailpiece" -> "plate-tail.jpg"
+    uri.startsWith("data:image/jpeg;base64,") ||
+      uri.startsWith("data:image/png;base64,") ||
+      uri.startsWith("data:image/webp;base64,") -> uri
     ownBook && (uri.startsWith("https://") || uri.startsWith("http://")) -> uri
     else -> ""
   }

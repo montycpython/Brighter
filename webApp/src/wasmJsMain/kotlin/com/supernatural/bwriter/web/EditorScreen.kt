@@ -1080,6 +1080,7 @@ private fun EditorChaptersPanel(
   if (section != null) {
     EditorField("Chapter title", section.title) { section.title = it; touch() }
     EditorField("Chapter subtitle", section.subtitle) { section.subtitle = it; touch() }
+    EditorIllustrationControls(book, section, frame, touch)
     Text(
       text = "CONTENT",
       fontSize = 12.sp,
@@ -1097,6 +1098,127 @@ private fun EditorChaptersPanel(
       modifier = Modifier
         .fillMaxWidth()
         .height(300.dp)
+    )
+  }
+}
+
+/**
+ * Picks one illustration on this device and hands back the image
+ * itself, compressed in color to fit inside the book: longest
+ * side capped, quality stepped down until the encoded text fits
+ * the per-image ceiling. The callback receives the data URI, an
+ * empty string on cancel, or a plain refusal beginning "ERROR:".
+ * Nothing leaves the device; the image travels only at Submit,
+ * inside the book document.
+ */
+private fun pickIllustrationJs(onPicked: (kotlin.js.JsString) -> Unit): Unit =
+  js("{ const input = document.createElement('input'); input.type = 'file'; input.accept = 'image/*'; input.onchange = () => { const file = input.files && input.files[0]; if (!file) { onPicked(''); return; } const url = URL.createObjectURL(file); const img = new Image(); img.onload = () => { try { const maxSide = 1400; const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight)); const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(img.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(img.naturalHeight * scale)); const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0, canvas.width, canvas.height); let out = ''; const qualities = [0.82, 0.72, 0.62, 0.52, 0.42, 0.34]; for (let i = 0; i < qualities.length; i++) { out = canvas.toDataURL('image/webp', qualities[i]); if (out.length <= 82000) break; out = canvas.toDataURL('image/jpeg', qualities[i]); if (out.length <= 82000) break; } URL.revokeObjectURL(url); if (!out || out.length > 82000) { onPicked('ERROR:That image will not compress small enough to live inside the book — not added.'); } else { onPicked(out); } } catch (e) { URL.revokeObjectURL(url); onPicked('ERROR:That image could not be read — not added.'); } }; img.onerror = () => { URL.revokeObjectURL(url); onPicked('ERROR:That image could not be read — not added.'); }; img.src = url; }; input.click(); }")
+
+/** Whole-book ceiling for embedded illustration text, under the document limit. */
+private const val ILLUSTRATION_BOOK_CAP = 700000
+
+@Composable
+private fun EditorIllustrationControls(
+  book: EditableBook,
+  section: EditableSection,
+  frame: Int,
+  touch: () -> Unit
+) {
+  // Reading frame forces recompose on every edit; the section is
+  // mutated in place, so without it Compose can skip these
+  // controls and the status and captions go stale.
+  val controlsFrame = frame
+  var note by remember(section.id) { mutableStateOf("") }
+  fun status(uri: String): String = when {
+    uri.isBlank() -> "None"
+    uri.startsWith("data:image/") -> "Embedded in the book"
+    uri.startsWith("drawable:") -> "Built-in plate"
+    uri.startsWith("https://") || uri.startsWith("http://") -> "Remote image, shown for your own book"
+    else -> "On the Android device only — choose again here to embed it"
+  }
+  fun choose(head: Boolean) {
+    pickIllustrationJs { picked ->
+      val value = picked.toString()
+      when {
+        value.isEmpty() -> Unit
+        value.startsWith("ERROR:") -> note = value.removePrefix("ERROR:")
+        else -> {
+          val others = book.sections.sumOf { s ->
+            (if (s === section && head) 0 else s.headerIllustrationUri.length) +
+              (if (s === section && !head) 0 else s.tailIllustrationUri.length)
+          }
+          if (others + value.length > ILLUSTRATION_BOOK_CAP) {
+            note = "The book's illustrations are at their size ceiling — not added."
+          } else {
+            if (head) section.headerIllustrationUri = value
+            else section.tailIllustrationUri = value
+            note = ""
+            touch()
+          }
+        }
+      }
+    }
+  }
+  Text(
+    text = "ILLUSTRATIONS",
+    fontSize = 12.sp,
+    fontWeight = FontWeight.SemiBold,
+    color = AppleSecondary,
+    modifier = Modifier.padding(top = 14.dp, bottom = 4.dp)
+  )
+  Text(
+    text = "Head: ${status(section.headerIllustrationUri)}",
+    fontSize = 14.sp,
+    color = AppleInk
+  )
+  Row {
+    TextButton(onClick = { choose(true) }) {
+      Text(
+        if (section.headerIllustrationUri.isBlank()) "Choose head image" else "Replace head image",
+        color = BwriterGold
+      )
+    }
+    if (section.headerIllustrationUri.isNotBlank()) {
+      TextButton(onClick = {
+        section.headerIllustrationUri = ""
+        section.headerIllustrationCaption = ""
+        touch()
+      }) { Text("Remove", color = AppleSecondary) }
+    }
+  }
+  EditorField("Head caption", section.headerIllustrationCaption) {
+    section.headerIllustrationCaption = it; touch()
+  }
+  Text(
+    text = "Tail: ${status(section.tailIllustrationUri)}",
+    fontSize = 14.sp,
+    color = AppleInk,
+    modifier = Modifier.padding(top = 10.dp)
+  )
+  Row {
+    TextButton(onClick = { choose(false) }) {
+      Text(
+        if (section.tailIllustrationUri.isBlank()) "Choose tail image" else "Replace tail image",
+        color = BwriterGold
+      )
+    }
+    if (section.tailIllustrationUri.isNotBlank()) {
+      TextButton(onClick = {
+        section.tailIllustrationUri = ""
+        section.tailIllustrationCaption = ""
+        touch()
+      }) { Text("Remove", color = AppleSecondary) }
+    }
+  }
+  EditorField("Tail caption", section.tailIllustrationCaption) {
+    section.tailIllustrationCaption = it; touch()
+  }
+  if (note.isNotBlank()) {
+    Text(
+      text = note,
+      fontSize = 13.sp,
+      color = AppleSecondary,
+      modifier = Modifier.padding(top = 6.dp)
     )
   }
 }
