@@ -3,6 +3,7 @@ package com.supernatural.bwriter.web
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,6 +58,7 @@ private const val PANEL_CHAPTERS = 3
 private const val PANEL_CAST_WORLD = 4
 private const val PANEL_AI_STUDIO = 5
 private const val PANEL_COMMENTS = 6
+private const val PANEL_GUIDED = 7
 
 /** A book must run to more than this many words before it can be submitted. */
 private const val SUBMISSION_WORD_FLOOR = 5000
@@ -444,11 +446,272 @@ fun EditorScreen(
             request = studioRequest,
             onRequest = { studioRequest = it }
           )
+          PANEL_GUIDED -> EditorGuidedPanel(
+            book = book,
+            displayName = displayName,
+            frame = editFrame,
+            onOpenPanel = { panel = it },
+            touch = { touch() }
+          )
           else -> EditorOverviewPanel(book, displayName, editFrame) { panel = it }
         }
         Spacer(modifier = Modifier.height(48.dp))
       }
     }
+  }
+}
+
+/**
+ * The guided session: an optional quest path through building the
+ * book, one step at a time. Every step is judged from the book's
+ * real data — a step counts done when the fields hold the work,
+ * never by tapping through — and every answer writes into the
+ * same local draft the free editor saves. Leaving loses nothing;
+ * reopening resumes at the first unfinished step.
+ */
+@Composable
+private fun EditorGuidedPanel(
+  book: EditableBook,
+  displayName: String,
+  frame: Int,
+  onOpenPanel: (Int) -> Unit,
+  touch: () -> Unit
+) {
+  val panelFrame = frame
+  val words = book.totalWords()
+  val namedCharacters = book.characters.count { it.name.isNotBlank() }
+  val namedSettings = book.settings.count { it.locationName.isNotBlank() }
+  val titledChapters = book.sections.count { it.title.isNotBlank() }
+  val stepTitles = listOf(
+    "Title", "First character", "Build the cast", "Build the world",
+    "Outline the chapters", "Draft the book", "Ready to submit"
+  )
+  val stepDone = listOf(
+    book.title.isNotBlank(),
+    namedCharacters >= 1,
+    namedCharacters >= 3,
+    namedSettings >= 1,
+    titledChapters >= 3,
+    words > 500,
+    words > SUBMISSION_WORD_FLOOR
+  )
+  val doneCount = stepDone.count { it }
+  var step by remember {
+    mutableStateOf(stepDone.indexOfFirst { !it }.let { if (it < 0) stepDone.lastIndex else it })
+  }
+  if (step !in stepTitles.indices) step = 0
+
+  EditorPanelTitle("Guided Session")
+  Text(
+    text = "$doneCount of ${stepTitles.size} steps complete",
+    fontSize = 14.sp,
+    color = BwriterGold,
+    modifier = Modifier.padding(bottom = 6.dp)
+  )
+  // Progress bar: the gold fill is the share of steps truly done.
+  Box(
+    modifier = Modifier
+      .fillMaxWidth()
+      .height(8.dp)
+      .background(AppleSurface, RoundedCornerShape(4.dp))
+  ) {
+    Box(
+      modifier = Modifier
+        .fillMaxWidth(doneCount.toFloat() / stepTitles.size.toFloat())
+        .height(8.dp)
+        .background(BwriterGold, RoundedCornerShape(4.dp))
+    )
+  }
+  Spacer(modifier = Modifier.height(10.dp))
+  stepTitles.forEachIndexed { index, title ->
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      modifier = Modifier
+        .fillMaxWidth()
+        .clickable { step = index }
+        .padding(vertical = 5.dp)
+    ) {
+      Text(
+        text = if (stepDone[index]) "✓" else "${index + 1}",
+        fontSize = 15.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = if (stepDone[index]) BwriterGold else AppleSecondary,
+        modifier = Modifier.width(28.dp)
+      )
+      Text(
+        text = title,
+        fontSize = 15.sp,
+        fontWeight = if (index == step) FontWeight.Bold else FontWeight.Normal,
+        color = AppleInk
+      )
+    }
+  }
+  Spacer(modifier = Modifier.height(14.dp))
+
+  when (step) {
+    0 -> {
+      Text("Name the book. The title can change later.", fontSize = 15.sp, color = AppleInk)
+      EditorField("Title", book.title) { book.title = it; touch() }
+      EditorField("Subtitle", book.subtitle) { book.subtitle = it; touch() }
+      Row(modifier = Modifier.padding(top = 10.dp)) {
+        Text(
+          text = "Type: ${book.workType}",
+          fontSize = 15.sp,
+          color = AppleInk,
+          modifier = Modifier.align(Alignment.CenterVertically)
+        )
+        TextButton(
+          onClick = {
+            val next = (WORK_TYPES.indexOf(book.workType) + 1) % WORK_TYPES.size
+            book.workType = WORK_TYPES[next]
+            touch()
+          }
+        ) { Text("Change", color = BwriterGold) }
+      }
+    }
+    1, 2 -> {
+      Text(
+        if (step == 1) {
+          "Create the first character. Give a name and choose an archetype."
+        } else {
+          "Grow the cast to three named characters. $namedCharacters named so far."
+        },
+        fontSize = 15.sp,
+        color = AppleInk
+      )
+      book.characters.forEachIndexed { index, character ->
+        EditorCharacterCard(
+          character = character,
+          startExpanded = character.name.isBlank(),
+          frame = frame,
+          touch = touch,
+          onRemove = {
+            book.characters = book.characters.filterIndexed { i, _ -> i != index }
+            touch()
+          }
+        )
+      }
+      TextButton(
+        onClick = {
+          val fresh = EditableCharacter(id = currentTimeMillis() + book.characters.size)
+          book.characters = book.characters + fresh
+          touch()
+        }
+      ) { Text("Add character", color = BwriterGold) }
+    }
+    3 -> {
+      Text(
+        "Build the world. Name at least one setting and give it air.",
+        fontSize = 15.sp,
+        color = AppleInk
+      )
+      book.settings.forEachIndexed { index, setting ->
+        EditorSettingCard(
+          setting = setting,
+          startExpanded = setting.locationName.isBlank(),
+          frame = frame,
+          touch = touch,
+          onRemove = {
+            book.settings = book.settings.filterIndexed { i, _ -> i != index }
+            touch()
+          }
+        )
+      }
+      TextButton(
+        onClick = {
+          val fresh = EditableSetting(id = currentTimeMillis() + book.settings.size)
+          book.settings = book.settings + fresh
+          touch()
+        }
+      ) { Text("Add setting", color = BwriterGold) }
+    }
+    4 -> {
+      Text(
+        "Outline the chapters. Three titled chapters open the road.",
+        fontSize = 15.sp,
+        color = AppleInk
+      )
+      book.sections.forEachIndexed { index, section ->
+        EditorField("Chapter ${index + 1} title", section.title) {
+          section.title = it; touch()
+        }
+      }
+      TextButton(
+        onClick = {
+          val next = EditableSection(
+            id = currentTimeMillis() + book.sections.size,
+            title = "",
+            orderIndex = book.sections.size + 1,
+            assignedAuthor = displayName
+          )
+          book.sections = book.sections + next
+          book.sections.forEachIndexed { i, s -> s.orderIndex = i + 1 }
+          touch()
+        }
+      ) { Text("Add chapter", color = BwriterGold) }
+    }
+    5 -> {
+      Text(
+        "Draft the book. $words words stand written. " +
+          "Milestones: 500, 1,000, 2,500, then past 5,000 to submit.",
+        fontSize = 15.sp,
+        color = AppleInk
+      )
+      TextButton(onClick = { onOpenPanel(PANEL_CHAPTERS) }) {
+        Text("Write in Chapters", color = BwriterGold)
+      }
+      TextButton(onClick = { onOpenPanel(PANEL_AI_STUDIO) }) {
+        Text("Build an AI prompt for the next scene", color = BwriterGold)
+      }
+    }
+    else -> {
+      Text(
+        if (words > SUBMISSION_WORD_FLOOR) {
+          "The book stands at $words words, past the floor. " +
+            "Submit from the top of the editor when it is ready."
+        } else {
+          "The book stands at $words words. Past 5,000 words it can be submitted."
+        },
+        fontSize = 15.sp,
+        color = AppleInk
+      )
+      TextButton(onClick = { onOpenPanel(PANEL_CHAPTERS) }) {
+        Text("Keep writing", color = BwriterGold)
+      }
+    }
+  }
+
+  Spacer(modifier = Modifier.height(16.dp))
+  Row(verticalAlignment = Alignment.CenterVertically) {
+    if (step > 0) {
+      TextButton(onClick = { step-- }) {
+        Text("Back", color = AppleSecondary)
+      }
+    }
+    Spacer(modifier = Modifier.weight(1f))
+    if (step < stepTitles.lastIndex) {
+      TextButton(onClick = { step++ }) {
+        Text("Skip", color = AppleSecondary)
+      }
+      Button(
+        onClick = { step++ },
+        colors = ButtonDefaults.buttonColors(
+          containerColor = AppleInk,
+          contentColor = Color.White
+        )
+      ) { Text("Next step") }
+    } else {
+      Button(
+        onClick = { onOpenPanel(PANEL_OVERVIEW) },
+        colors = ButtonDefaults.buttonColors(
+          containerColor = AppleInk,
+          contentColor = Color.White
+        )
+      ) { Text("Finish") }
+    }
+  }
+  TextButton(onClick = { onOpenPanel(PANEL_OVERVIEW) }) {
+    Text("Write freely instead", color = AppleSecondary)
   }
 }
 
@@ -539,6 +802,10 @@ private fun EditorOverviewPanel(
   }
 
   Spacer(modifier = Modifier.height(16.dp))
+  EditorEntryCard(
+    title = "Guided Session",
+    detail = "Step by step: title, cast, world, chapters, draft, submit"
+  ) { onOpenPanel(PANEL_GUIDED) }
   EditorEntryCard(
     title = "Book details",
     detail = "Title, byline, type and visibility"
