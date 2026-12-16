@@ -30,7 +30,7 @@
     }
   </style>
   <script>
-    window.__bwriterShellBuild = '2026-12-16.2';
+    window.__bwriterShellBuild = '2026-12-16.3';
   </script>
   <script>
     // Boot capture: installed before anything else on the page. Records
@@ -163,7 +163,8 @@
       where,
       updateDoc,
       setDoc,
-      addDoc
+      addDoc,
+      writeBatch
     } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
     window.BwriterFirebase = {
       initializeApp,
@@ -248,23 +249,23 @@
       remove: (k) => { try { localStorage.removeItem(k); return '1'; } catch (e) { return ''; } }
     };
     window.BwriterSync = {
+      // One atomic batch: every write lands or none does, so a
+      // failure or a second tab mid-submit can never leave half
+      // a submission in the cloud.
       saveAll: async (opsJson) => {
         const F = window.BwriterFirestore;
         const db = F.getFirestore(window.BwriterFirebase.getApp());
         const ops = JSON.parse(opsJson);
+        const batch = F.writeBatch(db);
         for (let i = 0; i < ops.length; i++) {
           const op = ops[i];
-          try {
-            if (op.add) {
-              await F.addDoc(F.collection(db, op.path), op.data);
-            } else {
-              await F.setDoc(F.doc(db, ...op.path.split('/')), op.data);
-            }
-          } catch (e) {
-            throw new Error('write ' + (i + 1) + ' of ' + ops.length +
-              ' (' + op.path + '): ' + (e && e.message ? e.message : e));
+          if (op.add) {
+            batch.set(F.doc(F.collection(db, op.path)), op.data);
+          } else {
+            batch.set(F.doc(db, ...op.path.split('/')), op.data);
           }
         }
+        await batch.commit();
       }
     };
     window.BwriterDriveTokens = { token: '', expiresAt: 0 };
@@ -539,7 +540,8 @@
       where,
       updateDoc,
       setDoc,
-      addDoc
+      addDoc,
+      writeBatch
     };
     // Boot reporting: after a sign-in, if the on-device boot record holds
     // errors, mail it to the studio as a site report and clear the record,
@@ -664,8 +666,8 @@
   <!-- KaTeX from the jsDelivr CDN. The browser LaTeX renderer: the shared
        parser hands the web reader the same math segments Android renders
        with JLatexMath. Exposed as window.BwriterKatex before webApp.js. -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous">
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous"></script>
   <script>
     window.BwriterKatex = {
       renderToString: (tex, displayMode) =>
