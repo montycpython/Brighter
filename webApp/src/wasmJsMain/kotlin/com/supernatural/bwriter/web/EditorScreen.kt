@@ -42,6 +42,14 @@ import kotlin.js.toJsString
 
 private val WORK_TYPES = listOf("NOVEL", "BIOGRAPHY", "DOCUMENTARY", "MANUAL")
 
+/** The known story archetypes a character is chosen from. */
+private val ARCHETYPES = listOf(
+  "Hero", "Mentor", "Ally", "Herald", "Trickster", "Shapeshifter",
+  "Threshold Guardian", "Shadow", "Innocent", "Everyman", "Explorer",
+  "Sage", "Outlaw", "Magician", "Ruler", "Creator", "Caregiver",
+  "Lover", "Jester", "Femme Fatale", "Tragic Hero", "Anti-Hero"
+)
+
 private const val PANEL_OVERVIEW = 0
 private const val PANEL_DETAILS = 1
 private const val PANEL_FRONT_MATTER = 2
@@ -1089,7 +1097,7 @@ private fun EditorCharacterCard(
           EditorField("Voice and mannerisms", character.voiceAndMannerisms, tall = true) {
             character.voiceAndMannerisms = it; touch()
           }
-          EditorField("Archetype", character.intertextualArchetype) {
+          EditorArchetypePicker(character.intertextualArchetype) {
             character.intertextualArchetype = it; touch()
           }
           EditorField("Other details", character.otherDetails, tall = true) {
@@ -1097,6 +1105,58 @@ private fun EditorCharacterCard(
           }
           TextButton(onClick = onRemove) {
             Text("Remove character", color = AppleSecondary)
+          }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Archetype is chosen from the known list, never typed. A value
+ * already on the character that is not on the list stays shown
+ * until a listed archetype replaces it, so older books keep
+ * their text.
+ */
+@Composable
+private fun EditorArchetypePicker(selected: String, onSelect: (String) -> Unit) {
+  var open by remember { mutableStateOf(false) }
+  Column(modifier = Modifier.padding(top = 8.dp)) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      modifier = Modifier
+        .fillMaxWidth()
+        .clickable { open = !open }
+        .padding(vertical = 10.dp)
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(text = "Archetype", fontSize = 12.sp, color = AppleSecondary)
+        Text(
+          text = selected.ifBlank { "Choose an archetype" },
+          fontSize = 16.sp,
+          color = if (selected.isBlank()) AppleSecondary else AppleInk
+        )
+      }
+      Text(text = if (open) "\u2212" else "+", fontSize = 20.sp, color = AppleSecondary)
+    }
+    if (open) {
+      ARCHETYPES.forEach { archetype ->
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onSelect(archetype); open = false }
+            .padding(vertical = 8.dp, horizontal = 4.dp)
+        ) {
+          Text(
+            text = archetype,
+            fontSize = 15.sp,
+            fontWeight = if (archetype == selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = AppleInk,
+            modifier = Modifier.weight(1f)
+          )
+          if (archetype == selected) {
+            Text(text = "\u2713", fontSize = 15.sp, color = AppleSecondary)
           }
         }
       }
