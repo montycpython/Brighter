@@ -28,7 +28,7 @@ private fun firestoreDb(): JsAny =
   js("window.BwriterFirestore.getFirestore(window.BwriterFirebase.getApp())")
 
 private fun firestoreFetchRegistry(db: JsAny, email: JsString, callback: (JsString) -> Unit): Unit =
-  js("{ const F = window.BwriterFirestore; const byId = new Map(); const collect = (snap) => { snap.forEach((d) => { const v = d.data(); byId.set(d.id, { id: d.id, title: v.title || '', subtitle: v.subtitle || '', authorName: v.authorName || '', workType: v.workType || '', wordCount: v.wordCount || 0, birthId: v.birthId || '' }); }); }; const pub = F.getDocs(F.query(F.collection(db, 'registry'), F.where('isPublicInCommunity', '==', true))); const own = F.getDocs(F.query(F.collection(db, 'registry'), F.where('authorEmail', '==', email))); Promise.all([pub, own]).then(([a, b]) => { collect(a); collect(b); callback(JSON.stringify(Array.from(byId.values()))); }).catch((e) => { console.error('Bwriter registry fetch failed', e); callback('[]'); }); }")
+  js("{ const F = window.BwriterFirestore; const byId = new Map(); const collect = (snap) => { snap.forEach((d) => { const v = d.data(); byId.set(d.id, { id: d.id, title: v.title || '', subtitle: v.subtitle || '', authorName: v.authorName || '', workType: v.workType || '', wordCount: v.wordCount || 0, birthId: v.birthId || '' }); }); }; const pub = F.getDocs(F.query(F.collection(db, 'registry'), F.where('isPublicInCommunity', '==', true))); const own = F.getDocs(F.query(F.collection(db, 'registry'), F.where('authorEmail', '==', email))); Promise.all([pub, own]).then(([a, b]) => { collect(a); collect(b); callback(JSON.stringify(Array.from(byId.values()))); }).catch((e) => { console.error('Bwriter registry fetch failed', e); callback(''); }); }")
 
 
 private fun firestoreFetchBookText(db: JsAny, fileId: JsString, callback: (JsString) -> Unit): Unit =
@@ -36,7 +36,7 @@ private fun firestoreFetchBookText(db: JsAny, fileId: JsString, callback: (JsStr
 
 
 private fun firestoreFetchMyBooks(db: JsAny, email: JsString, callback: (JsString) -> Unit): Unit =
-  js("{ const F = window.BwriterFirestore; const q = F.query(F.collection(db, 'cloudBooks'), F.where('ownerEmail', '==', email)); F.getDocs(q).then((snap) => { const rows = []; snap.forEach((d) => { const v = d.data(); rows.push({ id: d.id, birthId: v.birthId || '', payload: v.payload || '', updatedAt: v.updatedAt || 0 }); }); callback(JSON.stringify(rows)); }).catch((e) => { console.error('Bwriter my-books fetch failed', e); callback('[]'); }); }")
+  js("{ const F = window.BwriterFirestore; const q = F.query(F.collection(db, 'cloudBooks'), F.where('ownerEmail', '==', email)); F.getDocs(q).then((snap) => { const rows = []; snap.forEach((d) => { const v = d.data(); rows.push({ id: d.id, birthId: v.birthId || '', payload: v.payload || '', updatedAt: v.updatedAt || 0 }); }); callback(JSON.stringify(rows)); }).catch((e) => { console.error('Bwriter my-books fetch failed', e); callback(''); }); }")
 
 /**
  * One of the signed-in author's own cloud books (the cloudBooks collection
@@ -215,9 +215,10 @@ object FirestoreBooks {
    * asks the two questions it can prove — public books, and the user's own —
    * and merges them; an unfiltered list is refused outright.
    */
-  fun fetchRegistry(email: String, onResult: (List<RegistryBook>) -> Unit) {
+  fun fetchRegistry(email: String, onResult: (List<RegistryBook>?) -> Unit) {
     firestoreFetchRegistry(firestoreDb(), email.lowercase().trim().toJsString()) { json ->
-      onResult(parseRegistryBooks(json.toString()))
+      val text = json.toString()
+      onResult(if (text.isBlank()) null else parseRegistryBooks(text))
     }
   }
 
@@ -228,10 +229,11 @@ object FirestoreBooks {
     }
   }
 
-  /** Fetches the author's own cloud books, newest sync first. */
-  fun fetchMyBooks(email: String, onResult: (List<MyBook>) -> Unit) {
+  /** Fetches the author's own cloud books, newest first. Null on failure. */
+  fun fetchMyBooks(email: String, onResult: (List<MyBook>?) -> Unit) {
     firestoreFetchMyBooks(firestoreDb(), email.lowercase().trim().toJsString()) { json ->
-      onResult(parseMyBooks(json.toString()))
+      val text = json.toString()
+      onResult(if (text.isBlank()) null else parseMyBooks(text))
     }
   }
 

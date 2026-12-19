@@ -30,7 +30,7 @@
     }
   </style>
   <script>
-    window.__bwriterShellBuild = '2026-12-16.6';
+    window.__bwriterShellBuild = '2026-12-18.1';
   </script>
   <script>
     // Boot capture: installed before anything else on the page. Records
@@ -670,8 +670,14 @@
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous"></script>
   <script>
     window.BwriterKatex = {
-      renderToString: (tex, displayMode) =>
-        window.katex.renderToString(tex, { displayMode: displayMode, throwOnError: false })
+      renderToString: (tex, displayMode) => {
+        if (window.katex && window.katex.renderToString) {
+          return window.katex.renderToString(tex, { displayMode: displayMode, throwOnError: false });
+        }
+        var esc = String(tex).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        return displayMode ? '<span class="katex-fallback">$$' + esc + '$$</span>'
+                           : '<span class="katex-fallback">$' + esc + '$</span>';
+      }
     };
   </script>
   <script>

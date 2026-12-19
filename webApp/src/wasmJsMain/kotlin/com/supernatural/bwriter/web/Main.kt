@@ -180,7 +180,9 @@ private fun LibraryScreen(
   onOpenMine: (MyBook) -> Unit
 ) {
   var books by remember { mutableStateOf<List<RegistryBook>?>(null) }
+  var booksFailed by remember { mutableStateOf(false) }
   var myBooks by remember { mutableStateOf<List<MyBook>?>(null) }
+  var myBooksFailed by remember { mutableStateOf(false) }
   var mail by remember { mutableStateOf<List<MailMessage>?>(null) }
   var mailFailed by remember { mutableStateOf(false) }
   var openMail by remember { mutableStateOf<MailMessage?>(null) }
@@ -191,8 +193,14 @@ private fun LibraryScreen(
   var walletFailed by remember { mutableStateOf(false) }
   var tab by remember { mutableStateOf(0) }
   LaunchedEffect(email) {
-    FirestoreBooks.fetchRegistry(email) { result -> books = result }
-    FirestoreBooks.fetchMyBooks(email) { result -> myBooks = result }
+    FirestoreBooks.fetchRegistry(email) { result ->
+      books = result ?: emptyList()
+      booksFailed = result == null
+    }
+    FirestoreBooks.fetchMyBooks(email) { result ->
+      myBooks = result ?: emptyList()
+      myBooksFailed = result == null
+    }
     FirestoreBooks.fetchMail(email) { result ->
       mail = result
       mailFailed = result == null
@@ -227,7 +235,10 @@ private fun LibraryScreen(
       initial = editing,
       onBack = {
         editingBook = null
-        FirestoreBooks.fetchMyBooks(email) { result -> myBooks = result }
+        FirestoreBooks.fetchMyBooks(email) { result ->
+          myBooks = result ?: emptyList()
+          myBooksFailed = result == null
+        }
       },
       onOpenKey = { showKey = true }
     )
@@ -291,6 +302,7 @@ private fun LibraryScreen(
     when (tab) {
       1 -> MyBooksList(
         myBooks,
+        myBooksFailed,
         onOpenMine,
         onEdit = { mine ->
           parseEditableBook(mine.payload)?.let { editingBook = it }
@@ -299,7 +311,10 @@ private fun LibraryScreen(
         onNew = { editingBook = newEditableBook(displayName) },
         email = email,
         onRestored = {
-          FirestoreBooks.fetchMyBooks(email) { result -> myBooks = result }
+          FirestoreBooks.fetchMyBooks(email) { result ->
+            myBooks = result ?: emptyList()
+            myBooksFailed = result == null
+          }
         }
       )
       2 -> WalletView(wallet, walletLoaded, walletFailed)
@@ -312,7 +327,7 @@ private fun LibraryScreen(
           }
         }
       }
-      else -> RegistryList(books, onOpen)
+      else -> RegistryList(books, booksFailed, onOpen)
     }
   }
 }
@@ -320,6 +335,7 @@ private fun LibraryScreen(
 @Composable
 private fun RegistryList(
   books: List<RegistryBook>?,
+  failed: Boolean,
   onOpen: (RegistryBook) -> Unit
 ) {
   val current = books
@@ -338,7 +354,11 @@ private fun RegistryList(
         contentAlignment = Alignment.Center
       ) {
         Text(
-          text = "No books in the registry yet.",
+          text = if (failed) {
+            "The registry could not be loaded."
+          } else {
+            "No books in the registry yet."
+          },
           fontSize = 16.sp,
           color = AppleSecondary
         )
@@ -622,6 +642,7 @@ private fun savedDateText(millis: Long): String =
 @Composable
 private fun MyBooksList(
   myBooks: List<MyBook>?,
+  failed: Boolean,
   onOpenMine: (MyBook) -> Unit,
   onEdit: (MyBook) -> Unit,
   onEditDraft: (EditableBook) -> Unit,
@@ -676,7 +697,11 @@ private fun MyBooksList(
       ) {
         Spacer(modifier = Modifier.height(60.dp))
         Text(
-          text = "No books of yours are in the cloud yet.",
+          text = if (failed) {
+            "Your cloud books could not be loaded. Drafts on this device are below."
+          } else {
+            "No books of yours are in the cloud yet."
+          },
           fontSize = 16.sp,
           color = AppleSecondary
         )
