@@ -12,7 +12,7 @@ package com.supernatural.bwriter.web
  */
 object FirebaseConfig {
   const val API_KEY = "AIzaSyDWESCl-0gCQgbuAhzu9CBV6UywlUGaiCE"
-  const val AUTH_DOMAIN = "bwriterapp.firebaseapp.com"
+  const val AUTH_DOMAIN = "bwriterapp.web.app"
   const val PROJECT_ID = "bwriterapp"
   const val STORAGE_BUCKET = "bwriterapp.firebasestorage.app"
   const val MESSAGING_SENDER_ID = "200758170739"
